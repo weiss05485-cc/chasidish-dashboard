@@ -83,6 +83,27 @@ nav::-webkit-scrollbar{display:none}
 .kpi .kpi-value{color:#fff;font-size:28px;font-weight:900;position:relative}
 .kpi .kpi-sub{color:rgba(255,255,255,.8);position:relative}
 
+/* ===== כרטיסי קופות "ביחד" לכל סניף (עיצוב מחסידים סנטר) ===== */
+#today-store-cards{display:block}
+.kup-branch-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-bottom:16px}
+.kup-br{border-radius:22px;padding:18px 18px 16px;position:relative;overflow:hidden;box-shadow:0 16px 40px rgba(30,41,99,.16),inset 0 1px 0 rgba(255,255,255,.7)}
+.kup-br.b1{background:linear-gradient(150deg,#eff6ff,#faf5ff);border:1.5px solid #c7d2fe}
+.kup-br.b2{background:linear-gradient(150deg,#ecfeff,#eef2ff);border:1.5px solid #a5f3fc}
+.kup-br-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}
+.kup-br-name{font-size:17px;font-weight:900;letter-spacing:-.02em;color:var(--text)}
+.kup-br-tx{font-size:11px;font-weight:600;color:var(--muted);background:rgba(255,255,255,.75);padding:3px 9px;border-radius:999px}
+.kup-tiles{display:flex;gap:9px;margin-bottom:12px;flex-wrap:wrap}
+.kup-tile{flex:1;background:rgba(255,255,255,.82);border-radius:14px;padding:9px 11px;min-width:84px}
+.kup-tl{font-size:10.5px;font-weight:700;margin-bottom:3px}
+.kup-tv{font-size:17px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.kup-tile.reg .kup-tl{color:var(--muted)} .kup-tile.reg .kup-tv{color:var(--text)}
+.kup-tile.sim .kup-tl{color:#6366f1} .kup-tile.sim .kup-tv{color:#6366f1}
+.kup-together{display:flex;justify-content:space-between;align-items:center;border-radius:16px;padding:11px 15px;background:linear-gradient(135deg,#6366f1,#0ea5e9);box-shadow:0 8px 20px rgba(79,70,229,.3)}
+.kup-br.b2 .kup-together{background:linear-gradient(135deg,#0891b2,#6366f1);box-shadow:0 8px 20px rgba(8,145,178,.3)}
+.kup-tog-l{color:#fff;font-weight:800;font-size:14px}
+.kup-tog-v{color:#fff;font-weight:900;font-size:24px;letter-spacing:-.02em;text-shadow:0 2px 10px rgba(0,0,0,.15)}
+.kup-sum-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+
 /* CHARTS */
 .charts-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
 @media(max-width:700px){.charts-row{grid-template-columns:1fr}}
@@ -1942,34 +1963,52 @@ function _renderTodayContent() {
     simplyInfo = { gross: _cs.gross, net: _cs.net, pct: 100 - _cs.net / _cs.gross * 100 };
   }
 
-  // כרטיסי סניף
+  // כרטיסי סניף "ביחד" (קופה + סימפלי-נטו לכל סניף) — עיצוב מחסידים סנטר. מראה בלבד.
   let totSales = 0, totTrans = 0;
-  const storeHtml = dayData.stores.map(s => {
+  // ברוטו סימפלי פר-סניף מתוך שורות התשלום; נטו לפי יחס-ההנחה הארגוני (כמו בסינון לפי סניף)
+  const _sgByStore = {};
+  _gcRows.forEach(p => { _sgByStore[p.StoreName] = (_sgByStore[p.StoreName] || 0) + p.TotalAmount; });
+  const _simplyRatioCard = (simplyInfo && simplyInfo.net != null && simplyInfo.gross > 0) ? simplyInfo.net / simplyInfo.gross : null;
+  const branchHtml = dayData.stores.map((s, i) => {
     totSales += s.TotalSales; totTrans += s.Transactions;
-    const col = s.TotalSales > 0 ? 'var(--green)' : 'var(--muted)';
-    return `<div class="kpi-card">
-      <div class="kpi-label">${s.StoreName}</div>
-      <div class="kpi-value" style="color:${col};font-size:19px" data-count="${_showExVAT ? s.TotalSales/1.18 : s.TotalSales}">${fmt(s.TotalSales)}</div>
-      <div class="kpi-sub">${s.Transactions} עסקאות</div>
+    const _ssG = _sgByStore[s.StoreName] || 0;
+    const _ssNet = _ssG > 0 ? (_simplyRatioCard != null ? Math.round(_ssG * _simplyRatioCard) : _ssG) : 0;
+    const _tog = s.TotalSales + _ssNet;
+    return `<div class="kup-br ${i % 2 ? 'b2' : 'b1'}">
+      <div class="kup-br-top">
+        <div class="kup-br-name"><span style="margin-left:5px">🏬</span>${s.StoreName}</div>
+        <div class="kup-br-tx">${s.Transactions} עסקאות</div>
+      </div>
+      <div class="kup-tiles">
+        <div class="kup-tile reg"><div class="kup-tl">קופה</div><div class="kup-tv" data-count="${_showExVAT ? s.TotalSales/1.18 : s.TotalSales}">${fmt(s.TotalSales)}</div></div>
+        ${_ssNet > 0 ? `<div class="kup-tile sim"><div class="kup-tl">🎁 סימפלי נטו</div><div class="kup-tv">${fmt(_ssNet)}</div></div>` : ''}
+      </div>
+      <div class="kup-together"><span class="kup-tog-l">ביחד</span><span class="kup-tog-v" data-count="${_showExVAT ? _tog/1.18 : _tog}">${fmt(_tog)}</span></div>
     </div>`;
   }).join('');
-  document.getElementById('today-store-cards').innerHTML = (storeHtml || '<div style="color:var(--muted);padding:12px">אין נתונים לתאריך זה</div>') +
+  // כרטיסי סיכום: סה"כ קופות · סה"כ סימפלי · סה"כ הכל ביחד
+  const _simplyVal = (simplyInfo && simplyInfo.gross > 0) ? (simplyInfo.net != null ? simplyInfo.net : simplyInfo.gross) : 0;
+  const _grand = totSales + _simplyVal;
+  const summaryHtml =
     (totSales > 0 ? `<div class="kpi-card" style="border:2px solid var(--navy)">
-      <div class="kpi-label" style="font-weight:700">סה"כ מכירות</div>
-      <div class="kpi-value" style="color:var(--navy);font-size:21px" data-count="${_showExVAT ? totSales/1.18 : totSales}">${fmt(totSales)}</div>
+      <div class="kpi-label" style="font-weight:700">סה"כ קופות</div>
+      <div class="kpi-value" style="color:var(--navy);font-size:21px" data-count="${_showExVAT?totSales/1.18:totSales}">${fmt(totSales)}</div>
       <div class="kpi-sub">${totTrans} עסקאות</div>
     </div>` : '') +
     (simplyInfo && simplyInfo.gross > 0 ? `<div class="kpi-card" style="border:2px solid #6366f1;background:linear-gradient(135deg,#eef2ff,#faf5ff)">
-      <div class="kpi-label" style="font-weight:700;color:#6366f1">🎁 גיפטקארד סימפלי</div>
-      <div class="kpi-value" style="color:#6366f1;font-size:21px" data-count="${_showExVAT ? (simplyInfo.net != null ? simplyInfo.net : simplyInfo.gross)/1.18 : (simplyInfo.net != null ? simplyInfo.net : simplyInfo.gross)}">${fmt(simplyInfo.net != null ? simplyInfo.net : simplyInfo.gross)}</div>
+      <div class="kpi-label" style="font-weight:700;color:#6366f1">🎁 סה"כ סימפלי</div>
+      <div class="kpi-value" style="color:#6366f1;font-size:21px" data-count="${_showExVAT?_simplyVal/1.18:_simplyVal}">${fmt(_simplyVal)}</div>
       <div class="kpi-sub">${simplyInfo.net != null ? 'נטו אחרי הנחה · ברוטו ' + fmt(simplyInfo.gross) : 'ברוטו'}${simplyStale ? ' · מהמטמון' : ''}</div>
     </div>` : '') +
-    (totSales > 0 && simplyInfo && simplyInfo.net != null && simplyInfo.net > 0 ? `<div class="kpi-card" style="border:2px solid #4f46e5;background:linear-gradient(135deg,#eef2ff,#e0e7ff)">
-      <div class="kpi-label" style="font-weight:700;color:#4f46e5">סה"כ כולל סימפלי</div>
-      <div class="kpi-value" style="color:#4f46e5;font-size:21px" data-count="${_showExVAT ? (totSales + simplyInfo.net)/1.18 : (totSales + simplyInfo.net)}">${fmt(totSales + simplyInfo.net)}</div>
-      <div class="kpi-sub">מכירות + סימפלי נטו (אחרי הנחה)</div>
+    (_simplyVal > 0 && totSales > 0 ? `<div class="kpi-card" style="border:2px solid #059669;background:linear-gradient(135deg,#ecfdf5,#d1fae5)">
+      <div class="kpi-label" style="font-weight:700;color:#047857">סה"כ הכל ביחד</div>
+      <div class="kpi-value" style="color:#047857;font-size:21px" data-count="${_showExVAT?_grand/1.18:_grand}">${fmt(_grand)}</div>
+      <div class="kpi-sub">קופות + סימפלי</div>
     </div>` : '');
-  document.querySelectorAll('#today-store-cards .kpi-value[data-count]').forEach(_cntToday);
+  document.getElementById('today-store-cards').innerHTML =
+    (branchHtml ? `<div class="kup-branch-row">${branchHtml}</div>` : '<div style="color:var(--muted);padding:12px">אין נתונים לתאריך זה</div>') +
+    (summaryHtml ? `<div class="kup-sum-grid">${summaryHtml}</div>` : '');
+  document.querySelectorAll('#today-store-cards [data-count]').forEach(_cntToday);
 
   // מחלקות
   const deptTotal = dayData.depts.reduce((s,r) => s + r.TotalSales, 0);
