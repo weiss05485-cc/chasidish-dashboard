@@ -1023,6 +1023,7 @@ body.emp-mode .price-col{display:none!important}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
           <button class="btn" onclick="applyTodayPeriod('week')"  style="padding:5px 12px;font-size:12px">השבוע</button>
           <button class="btn" onclick="applyTodayPeriod('month')" style="padding:5px 12px;font-size:12px">החודש</button>
+          <button class="btn" onclick="applyTodayPeriod('lastmonth')" style="padding:5px 12px;font-size:12px">חודש שעבר</button>
           <button class="btn" onclick="applyTodayPeriod('3m')"    style="padding:5px 12px;font-size:12px">3 חודשים</button>
           <button class="btn" onclick="applyTodayPeriod('year')"  style="padding:5px 12px;font-size:12px">השנה</button>
           <button class="btn" onclick="applyTodayPeriod('all')"   style="padding:5px 12px;font-size:12px">הכל</button>
@@ -1700,12 +1701,16 @@ function applyTodayPeriod(preset) {
   if (!TODAY_DATA) return;
   const today = TODAY_DATA.today;
   const d = new Date(today + 'T12:00:00');
-  let from;
+  let from, to = today;
   if (preset === 'week') {
     const sun = new Date(d); sun.setDate(d.getDate() - d.getDay());
     from = sun.toISOString().slice(0, 10);
   } else if (preset === 'month') {
     from = today.slice(0, 7) + '-01';
+  } else if (preset === 'lastmonth') {
+    const pm    = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12);
+    const pmEnd = new Date(d.getFullYear(), d.getMonth(),     0, 12);
+    from = pm.toISOString().slice(0, 10); to = pmEnd.toISOString().slice(0, 10);
   } else if (preset === '3m') {
     const d3 = new Date(d); d3.setMonth(d3.getMonth() - 2); d3.setDate(1);
     from = d3.toISOString().slice(0, 10);
@@ -1715,7 +1720,7 @@ function applyTodayPeriod(preset) {
     from = (TODAY_DATA.daily.map(x => x.SaleDate).sort()[0]) || today;
   }
   document.getElementById('period-sub-from').value = from;
-  document.getElementById('period-sub-to').value   = today;
+  document.getElementById('period-sub-to').value   = to;
   renderTodayPeriodSub();
 }
 
