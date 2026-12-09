@@ -1732,29 +1732,46 @@ function renderTodayPeriodSub() {
   const fmt = n => '₪' + parseFloat((_showExVAT ? (n||0)/1.18 : (n||0))).toLocaleString('he-IL', {minimumFractionDigits:0, maximumFractionDigits:0});
   document.getElementById('period-sub-label').textContent = agg.days + ' ימים | ' + agg.totalTrans.toLocaleString() + ' עסקאות';
 
-  const totalCard = `<div class="kpi-card" style="border:2px solid var(--navy)">
-    <div class="kpi-label" style="color:var(--navy);font-weight:700">סה"כ</div>
-    <div class="kpi-value" style="color:var(--navy);font-size:20px" data-count="${_showExVAT ? agg.totalSales/1.18 : agg.totalSales}">${fmt(agg.totalSales)}</div>
-    <div class="kpi-sub">${agg.totalTrans.toLocaleString()} עסקאות | ${agg.days} ימים</div>
-  </div>`;
-  const storeCards = agg.stores.map(s => `<div class="kpi-card">
-    <div class="kpi-label">${s.name}</div>
-    <div class="kpi-value" style="color:var(--green);font-size:19px" data-count="${_showExVAT ? s.sales/1.18 : s.sales}">${fmt(s.sales)}</div>
-    <div class="kpi-sub">${s.trans.toLocaleString()} עסקאות</div>
-  </div>`).join('');
-
-  // סימפלי לתקופה: ברוטו מ-ARNET + נטו מהפורטל
-  const _sr = _simplyRange(from, to);
-  const simplyCard = _sr.gross > 0 ? `<div class="kpi-card" style="border:2px solid #6366f1;background:linear-gradient(135deg,#eef2ff,#faf5ff)">
-    <div class="kpi-label" style="font-weight:700;color:#6366f1">🎁 גיפטקארד סימפלי</div>
-    <div class="kpi-value" style="color:#6366f1;font-size:20px" data-count="${_showExVAT ? (_sr.net != null ? _sr.net : _sr.gross)/1.18 : (_sr.net != null ? _sr.net : _sr.gross)}">${fmt(_sr.net != null ? _sr.net : _sr.gross)}</div>
-    <div class="kpi-sub">${_sr.net != null ? 'נטו אחרי הנחה · ברוטו ' + fmt(_sr.gross) : 'ברוטו'}</div>
-  </div>
-  <div class="kpi-card" style="border:2px solid #4f46e5;background:linear-gradient(135deg,#eef2ff,#e0e7ff)">
-    <div class="kpi-label" style="font-weight:700;color:#4f46e5">סה"כ כולל סימפלי</div>
-    <div class="kpi-value" style="color:#4f46e5;font-size:20px" data-count="${_showExVAT ? (agg.totalSales + (_sr.net != null ? _sr.net : _sr.gross))/1.18 : (agg.totalSales + (_sr.net != null ? _sr.net : _sr.gross))}">${fmt(agg.totalSales + (_sr.net != null ? _sr.net : _sr.gross))}</div>
-    <div class="kpi-sub">מכירות + סימפלי ${_sr.net != null ? 'נטו' : 'ברוטו'}</div>
-  </div>` : '';
+  // סימפלי לתקופה פר-סניף: ברוטו מ-ARNET + נטו לפי יחס-ההנחה מהפורטל
+  const _srs = _simplyRangeByStore(from, to);
+  // כרטיסי סניף "ביחד" (קופה + סימפלי-נטו לכל סניף) — כמו בתצוגת יום
+  let pTot = 0, pTx = 0;
+  const branchHtml = agg.stores.map((s, i) => {
+    pTot += s.sales; pTx += s.trans;
+    const _ssG   = _srs.grossByStore[s.name] || 0;
+    const _ssNet = _ssG > 0 ? (_srs.ratio != null ? Math.round(_ssG * _srs.ratio) : _ssG) : 0;
+    const _tog   = s.sales + _ssNet;
+    return `<div class="kup-br ${i % 2 ? 'b2' : 'b1'}">
+      <div class="kup-br-top">
+        <div class="kup-br-name"><span style="margin-left:5px">🏬</span>${s.name}</div>
+        <div class="kup-br-tx">${s.trans.toLocaleString()} עסקאות</div>
+      </div>
+      <div class="kup-tiles">
+        <div class="kup-tile reg"><div class="kup-tl">קופה</div><div class="kup-tv" data-count="${_showExVAT ? s.sales/1.18 : s.sales}">${fmt(s.sales)}</div></div>
+        ${_ssNet > 0 ? `<div class="kup-tile sim"><div class="kup-tl">🎁 סימפלי נטו</div><div class="kup-tv">${fmt(_ssNet)}</div></div>` : ''}
+      </div>
+      <div class="kup-together"><span class="kup-tog-l">ביחד</span><span class="kup-tog-v" data-count="${_showExVAT ? _tog/1.18 : _tog}">${fmt(_tog)}</span></div>
+    </div>`;
+  }).join('');
+  // כרטיסי סיכום: סה"כ קופות · סה"כ סימפלי · סה"כ הכל ביחד
+  const _simplyValP = _srs.gross > 0 ? (_srs.net != null ? _srs.net : _srs.gross) : 0;
+  const _grandP = agg.totalSales + _simplyValP;
+  const summaryHtml =
+    (pTot > 0 ? `<div class="kpi-card" style="border:2px solid var(--navy)">
+      <div class="kpi-label" style="font-weight:700">סה"כ קופות</div>
+      <div class="kpi-value" style="color:var(--navy);font-size:21px" data-count="${_showExVAT?pTot/1.18:pTot}">${fmt(pTot)}</div>
+      <div class="kpi-sub">${pTx.toLocaleString()} עסקאות | ${agg.days} ימים</div>
+    </div>` : '') +
+    (_simplyValP > 0 ? `<div class="kpi-card" style="border:2px solid #6366f1;background:linear-gradient(135deg,#eef2ff,#faf5ff)">
+      <div class="kpi-label" style="font-weight:700;color:#6366f1">🎁 סה"כ סימפלי</div>
+      <div class="kpi-value" style="color:#6366f1;font-size:21px" data-count="${_showExVAT?_simplyValP/1.18:_simplyValP}">${fmt(_simplyValP)}</div>
+      <div class="kpi-sub">${_srs.net != null ? 'נטו אחרי הנחה · ברוטו ' + fmt(_srs.gross) : 'ברוטו'}</div>
+    </div>` : '') +
+    (_simplyValP > 0 && pTot > 0 ? `<div class="kpi-card" style="border:2px solid #059669;background:linear-gradient(135deg,#ecfdf5,#d1fae5)">
+      <div class="kpi-label" style="font-weight:700;color:#047857">סה"כ הכל ביחד</div>
+      <div class="kpi-value" style="color:#047857;font-size:21px" data-count="${_showExVAT?_grandP/1.18:_grandP}">${fmt(_grandP)}</div>
+      <div class="kpi-sub">קופות + סימפלי</div>
+    </div>` : '');
 
   const payItems = agg.payments;
   const row = (label, val) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${label}</span><span style="font-weight:600">${fmt(val)}</span></div>`;
@@ -1762,8 +1779,9 @@ function renderTodayPeriodSub() {
   const deptList   = agg.depts.slice(0,12).map(d => row(d.name, d.sales)).join('') || '<span style="color:var(--muted);font-size:13px">אין נתונים</span>';
   const sellerList = agg.sellers.slice(0,12).map(s => row(s.name, s.sales)).join('') || '<span style="color:var(--muted);font-size:13px">אין נתונים</span>';
 
-  document.getElementById('today-period-results').innerHTML = `
-    <div class="kpi-grid" style="margin-bottom:20px">${totalCard}${storeCards}${simplyCard}</div>
+  document.getElementById('today-period-results').innerHTML =
+    (branchHtml ? `<div class="kup-branch-row">${branchHtml}</div>` : '<div style="color:var(--muted);padding:12px">אין נתונים</div>') +
+    (summaryHtml ? `<div class="kup-sum-grid" style="margin-bottom:20px">${summaryHtml}</div>` : '') + `
     <div id="today-period-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px">
       <div class="section"><div class="section-header"><h3>💳 אמצעי תשלום</h3></div>
         <div class="chart-wrap" style="height:250px;padding:10px 12px 0"><canvas id="period-pay-chart"></canvas></div>
@@ -1775,7 +1793,7 @@ function renderTodayPeriodSub() {
         <div class="chart-wrap" style="height:210px;padding:10px 12px 0"><canvas id="period-seller-chart"></canvas></div>
         <div style="padding:4px 0">${sellerList}</div></div>
     </div>`;
-  document.querySelectorAll('#today-period-results .kpi-value[data-count]').forEach(_cntToday);
+  document.querySelectorAll('#today-period-results [data-count]').forEach(_cntToday);
   _renderPeriodViz(agg);
 }
 
@@ -2707,6 +2725,26 @@ function _simplyRange(from, to) {
   }});
   const ratio = pGross > 0 ? pNet / pGross : null;
   return { gross: Math.round(gross), net: ratio != null ? Math.round(gross * ratio) : null };
+}
+
+// סימפלי לטווח תאריכים — מפוצל פר-סניף: ברוטו מ-ARNET פר-סניף + נטו לפי יחס-ההנחה הארגוני
+function _simplyRangeByStore(from, to) {
+  const bd = (TODAY_DATA && TODAY_DATA.by_date) || {};
+  const sn = (TODAY_DATA && TODAY_DATA.simply_net_days) || {};
+  const grossByStore = {}; let gross = 0, pGross = 0, pNet = 0;
+  Object.keys(bd).forEach(d => { if (d >= from && d <= to)
+    ((bd[d] || {}).payments || []).forEach(p => { if (p.PayMethod === 'גיפטקארד סימפלי') {
+      gross += p.TotalAmount;
+      grossByStore[p.StoreName] = (grossByStore[p.StoreName] || 0) + p.TotalAmount;
+    }});
+  });
+  Object.keys(sn).forEach(d => { if (d >= from && d <= to) {
+    const cs = ((sn[d] || {}).byStore || {})['חסידיש'];
+    if (cs) { pGross += cs.gross || 0; pNet += cs.net || 0; }
+  }});
+  const ratio = pGross > 0 ? pNet / pGross : null;
+  return { grossByStore, ratio,
+           gross: Math.round(gross), net: ratio != null ? Math.round(gross * ratio) : null };
 }
 
 function _aggregatePeriod(fromDate, toDate) {
