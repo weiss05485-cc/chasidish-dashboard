@@ -60,6 +60,38 @@ def extract_size(barcode):
     m = BARCODE_RE.match(str(barcode or '').strip())
     return m.group(5) if m else ''
 
+def _kdf_users(users_list, cache_path):
+    """אבטחה 13/12/2026: במקום SHA-256 חשוף – PBKDF2-SHA256 עם salt אקראי לכל משתמש (150k סבבים).
+    המאמת = PBKDF2(sha256hex(סיסמה)). קובץ ה-cache נשמר רק בשרת (0600), מחוץ לתיקיית האתר."""
+    import os as _os, json as _json, hashlib as _hl
+    try:
+        cache = _json.load(open(cache_path, encoding='utf-8'))
+    except Exception:
+        cache = {}
+    out, keep = [], {}
+    for u in users_list:
+        u = dict(u)
+        if u.get('kdf') == 'pbkdf2':
+            out.append(u); continue
+        h = str(u.get('hash') or '')
+        c = cache.get(h)
+        if not c:
+            salt = _os.urandom(16).hex()
+            c = {'salt': salt, 'it': 150000,
+                 'v': _hl.pbkdf2_hmac('sha256', h.encode(), bytes.fromhex(salt), 150000).hex()}
+        keep[h] = c
+        u.update(hash=c['v'], salt=c['salt'], it=c['it'], kdf='pbkdf2')
+        out.append(u)
+    try:
+        fd = _os.open(cache_path, _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
+        with _os.fdopen(fd, 'w', encoding='utf-8') as f:
+            _json.dump(keep, f)
+        _os.chmod(cache_path, 0o600)
+    except Exception as e:
+        print('kdf cache write failed:', e)
+    return out
+
+
 def q(cur, sql, params=None):
     cur.execute(sql, params or [])
     cols = [d[0] for d in cur.description]
@@ -540,7 +572,7 @@ def main():
     except Exception as _e:
         print('extra_users skipped:', _e)
     with open("docs/users.json", "w", encoding="utf-8") as f:
-        json.dump(merged['users_list'], f, ensure_ascii=False)
+        json.dump(_kdf_users(merged['users_list'], '/opt/chasidish-dash/users_kdf_cache.json'), f, ensure_ascii=False)
 
     if do_prices and price_items:
         os.makedirs(os.path.dirname(PRICES_FILE), exist_ok=True)

@@ -2963,6 +2963,22 @@ async function loadUsers() {
   return _usersCache;
 }
 
+// אבטחה 13/12/2026: אימות PBKDF2 (salt לכל משתמש) במקום השוואת SHA-256 גלויה
+async function _pbkdf2hex(secret, saltHex, it) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: it || 150000, hash: 'SHA-256' }, key, 256);
+  return Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function _findUser(users, uInput, pInput) {
+  const h0 = await sha256hex(pInput);
+  for (const u of users) {
+    if (u.user !== uInput && u.no !== uInput) continue;
+    const ok = u.kdf === 'pbkdf2' ? (await _pbkdf2hex(h0, u.salt, u.it)) === u.hash : u.hash === h0;
+    if (ok) return u;
+  }
+  return null;
+}
 async function sha256hex(str) {
   const bytes = new TextEncoder().encode(str);
   // crypto.subtle זמין רק ב-HTTPS/localhost. בלעדיו (HTTP) נשתמש במימוש טהור-JS.
@@ -3034,12 +3050,8 @@ async function doLogin() {
   btn.disabled = true;
 
   const users = await loadUsers();
-  const hash  = await sha256hex(pInput);
-
-  // match by UserName or UserNo
-  const user = users.find(u =>
-    (u.user === uInput || u.no === uInput) && u.hash === hash
-  );
+  // match by UserName or UserNo (PBKDF2)
+  const user = await _findUser(users, uInput, pInput);
 
   btn.textContent = 'כניסה';
   btn.disabled = false;
