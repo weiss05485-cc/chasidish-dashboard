@@ -1728,12 +1728,14 @@ function renderTodayPeriodSub() {
   const from = document.getElementById('period-sub-from').value;
   const to   = document.getElementById('period-sub-to').value;
   if (!from || !to || !TODAY_DATA) return;
-  const agg = _aggregatePeriod(from, to);
+  const selStores = [...document.querySelectorAll('#z-stores .zst.active')].map(b => b.dataset.s);
+  const _filterActive = selStores.length > 0;
+  const agg = _aggregatePeriod(from, to, selStores);
   const fmt = n => '₪' + parseFloat((_showExVAT ? (n||0)/1.18 : (n||0))).toLocaleString('he-IL', {minimumFractionDigits:0, maximumFractionDigits:0});
-  document.getElementById('period-sub-label').textContent = agg.days + ' ימים | ' + agg.totalTrans.toLocaleString() + ' עסקאות';
+  document.getElementById('period-sub-label').textContent = agg.days + ' ימים | ' + agg.totalTrans.toLocaleString() + ' עסקאות' + (_filterActive ? ' · ' + selStores.join(' + ') : '');
 
   // סימפלי לתקופה פר-סניף: ברוטו מ-ARNET + נטו לפי יחס-ההנחה מהפורטל
-  const _srs = _simplyRangeByStore(from, to);
+  const _srs = _simplyRangeByStore(from, to, selStores);
   // כרטיסי סניף "ביחד" (קופה + סימפלי-נטו לכל סניף) — כמו בתצוגת יום
   let pTot = 0, pTx = 0;
   const branchHtml = agg.stores.map((s, i) => {
@@ -1779,10 +1781,14 @@ function renderTodayPeriodSub() {
   const deptList   = agg.depts.slice(0,12).map(d => row(d.name, d.sales)).join('') || '<span style="color:var(--muted);font-size:13px">אין נתונים</span>';
   const sellerList = agg.sellers.slice(0,12).map(s => row(s.name, s.sales)).join('') || '<span style="color:var(--muted);font-size:13px">אין נתונים</span>';
 
-  document.getElementById('today-period-results').innerHTML =
-    (branchHtml ? `<div class="kup-branch-row">${branchHtml}</div>` : '<div style="color:var(--muted);padding:12px">אין נתונים</div>') +
-    (summaryHtml ? `<div class="kup-sum-grid" style="margin-bottom:20px">${summaryHtml}</div>` : '') + `
-    <div id="today-period-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px">
+  const _periodGrid = _filterActive
+    ? `<div id="today-period-grid" style="margin-bottom:20px">
+      <div class="section"><div class="section-header"><h3>💳 אמצעי תשלום${selStores.length===1 ? ' · ' + selStores[0] : ''}</h3></div>
+        <div class="chart-wrap" style="height:250px;padding:10px 12px 0"><canvas id="period-pay-chart"></canvas></div>
+        <div style="padding:4px 0">${payList}</div></div>
+      <div style="margin-top:10px;font-size:12px;color:var(--muted);text-align:center">ℹ️ "לפי מחלקה" ו"לפי מוכר" מוסתרים בסינון לסניף — אין להם פירוט פר-סניף בנתונים</div>
+    </div>`
+    : `<div id="today-period-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px">
       <div class="section"><div class="section-header"><h3>💳 אמצעי תשלום</h3></div>
         <div class="chart-wrap" style="height:250px;padding:10px 12px 0"><canvas id="period-pay-chart"></canvas></div>
         <div style="padding:4px 0">${payList}</div></div>
@@ -1793,6 +1799,10 @@ function renderTodayPeriodSub() {
         <div class="chart-wrap" style="height:210px;padding:10px 12px 0"><canvas id="period-seller-chart"></canvas></div>
         <div style="padding:4px 0">${sellerList}</div></div>
     </div>`;
+  document.getElementById('today-period-results').innerHTML =
+    (branchHtml ? `<div class="kup-branch-row">${branchHtml}</div>` : '<div style="color:var(--muted);padding:12px">אין נתונים</div>') +
+    (summaryHtml ? `<div class="kup-sum-grid" style="margin-bottom:20px">${summaryHtml}</div>` : '') +
+    _periodGrid;
   document.querySelectorAll('#today-period-results [data-count]').forEach(_cntToday);
   _renderPeriodViz(agg);
 }
@@ -1819,6 +1829,7 @@ function _fillZStores() {
       b.style.background = on ? 'var(--primary)' : 'var(--card)';
       b.style.color = on ? '#fff' : '';
       b.style.borderColor = on ? 'transparent' : 'var(--border)';
+      if (_todaySubMode === 'period') renderTodayPeriodSub();
     };
     box.appendChild(b);
   });
@@ -2728,12 +2739,14 @@ function _simplyRange(from, to) {
 }
 
 // סימפלי לטווח תאריכים — מפוצל פר-סניף: ברוטו מ-ARNET פר-סניף + נטו לפי יחס-ההנחה הארגוני
-function _simplyRangeByStore(from, to) {
+function _simplyRangeByStore(from, to, storeFilter) {
   const bd = (TODAY_DATA && TODAY_DATA.by_date) || {};
   const sn = (TODAY_DATA && TODAY_DATA.simply_net_days) || {};
+  const sf = (storeFilter && storeFilter.length) ? new Set(storeFilter) : null;
   const grossByStore = {}; let gross = 0, pGross = 0, pNet = 0;
   Object.keys(bd).forEach(d => { if (d >= from && d <= to)
     ((bd[d] || {}).payments || []).forEach(p => { if (p.PayMethod === 'גיפטקארד סימפלי') {
+      if (sf && !sf.has(p.StoreName)) return;
       gross += p.TotalAmount;
       grossByStore[p.StoreName] = (grossByStore[p.StoreName] || 0) + p.TotalAmount;
     }});
@@ -2747,14 +2760,16 @@ function _simplyRangeByStore(from, to) {
            gross: Math.round(gross), net: ratio != null ? Math.round(gross * ratio) : null };
 }
 
-function _aggregatePeriod(fromDate, toDate) {
+function _aggregatePeriod(fromDate, toDate, storeFilter) {
   const data = TODAY_DATA;
+  const sf = (storeFilter && storeFilter.length) ? new Set(storeFilter) : null;
   const dates = Object.keys(data.by_date).filter(d => d >= fromDate && d <= toDate).sort();
   const stores = {}, depts = {}, sellers = {}, payments = {};
   let totalSales = 0, totalTrans = 0;
   dates.forEach(date => {
     const day = data.by_date[date] || {};
     (day.stores || []).forEach(s => {
+      if (sf && !sf.has(s.StoreName)) return;
       if (!stores[s.StoreName]) stores[s.StoreName] = {sales:0, trans:0};
       stores[s.StoreName].sales += s.TotalSales;
       stores[s.StoreName].trans += s.Transactions;
@@ -2771,6 +2786,7 @@ function _aggregatePeriod(fromDate, toDate) {
     });
     (day.payments || []).forEach(p => {
       if (p.PayMethod === 'גיפטקארד סימפלי') return;   // טנדרים בלבד — כמו ARNET; סימפלי מוצג בנפרד
+      if (sf && !sf.has(p.StoreName)) return;
       if (!payments[p.PayMethod]) payments[p.PayMethod] = 0;
       payments[p.PayMethod] += p.TotalAmount;
     });
