@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>יומצ'יק טוסט נקניק</title>
+<meta name="claude:search" content="Hebrew website for Yumchik, a sandwich shop that makes hot pressed toasts with sausage and salami. Visitors browse the menu, build their own toast while a drawing of it updates, and collect an order to send by WhatsApp. Mustard yellow and burgundy with large illustrated sandwiches. Also: deli site, restaurant landing page, online order form.">
+<meta name="description" content="יומצ'יק – טוסט נקניק בשרי, חם מהלחיצה. תפריט, הרכבה עצמית והזמנה בוואטסאפ.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karantina:wght@700&family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light;--mustard:#ffc629;--wine:#7d1023;--deep:#4a0713;--red:#d42a2f;--paper:#fff8e6;--ink:#33060f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--mustard);color:var(--ink);font:17px/1.55 Rubik,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,.logo,.price{font-family:Karantina,Rubik,Arial,sans-serif;font-weight:700;line-height:1;margin:0;text-wrap:balance}
+h2{font-size:clamp(44px,6vw,68px)}
+h3{font-size:36px}
+p{margin:0}
+a{color:inherit}
+svg{display:block;width:100%}
+.band{padding:clamp(44px,6vw,84px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 24px;border:0;border-radius:8px;background:var(--red);color:#fff;font:700 17px/1.2 Rubik,Arial,sans-serif;text-decoration:none;cursor:pointer}
+.btn:hover{background:#b51f26}
+.btn.alt{background:var(--mustard);color:var(--ink)}
+.btn.alt:hover{background:#ffd75f}
+.btn.line{background:none;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
+.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+:focus-visible{outline:3px solid #1d6fe0;outline-offset:3px}
+
+header{position:sticky;top:0;z-index:5;background:var(--wine);color:#fff}
+header .in{display:flex;align-items:center;gap:8px 26px;padding:8px max(5vw,16px);max-width:none}
+.logo{font-size:40px;color:var(--mustard);text-decoration:none;margin-inline-end:auto}
+nav{display:flex;gap:4px}
+nav a{padding:10px;text-decoration:none}
+nav a:hover{text-decoration:underline}
+@media(max-width:760px){nav{display:none}}
+
+.hero{position:relative;overflow:hidden;padding:0 max(5vw,16px)}
+.hero .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:center;min-height:min(640px,82vh);gap:24px}
+.hero h1{font-size:clamp(76px,10.5vw,148px);line-height:.82;color:var(--wine)}
+.hero p{font-size:20px;max-width:30ch;margin:20px 0 26px}
+.txt{position:relative;z-index:2;padding-block:40px 90px}
+.acts{display:flex;flex-wrap:wrap;gap:12px}
+.pic{position:relative;align-self:end;padding-bottom:26px;z-index:1}
+.disc{position:absolute;width:84%;left:8%;top:44%;transform:translateY(-56%)}
+#heroPic{position:relative;width:112%;margin-inline-start:-6%}
+.cloth{position:absolute;inset:auto 0 0;height:74px;background:repeating-conic-gradient(var(--red) 0 25%,#fff 0 50%) 0 0/37px 37px;border-top:5px solid var(--deep)}
+@media(max-width:700px){.hero .in{grid-template-columns:1fr;gap:0}.txt{padding-block:36px 0}.pic{margin-top:44px}}
+
+#menu{background:var(--wine);color:#fff}
+.sub{margin:10px 0 0;max-width:60ch}
+#items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:52px 40px;margin-top:40px}
+#items article{display:flex;flex-direction:column;gap:10px}
+#items svg{height:190px}
+#items .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.price{font-size:36px;color:var(--mustard);white-space:nowrap}
+#items p{flex:1}
+.fine{font-size:14px;margin-top:36px}
+
+#build{background:var(--paper)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start}
+@media(max-width:820px){.two{grid-template-columns:1fr}}
+.stage{background:var(--mustard);border-radius:16px;padding:20px;position:sticky;top:86px}
+.stage svg{height:clamp(200px,34vw,390px)}
+.stage .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
+.stage .price{color:var(--wine);font-size:54px}
+@media(max-width:820px){.stage{top:66px;z-index:2;padding:12px 16px}.stage svg{height:150px}.stage .row{margin-top:6px}}
+fieldset{border:0;padding:0;margin:26px 0 0}
+legend{font-weight:700;padding:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chips label{position:relative;cursor:pointer}
+.chips input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.chips span{display:flex;align-items:center;gap:9px;min-height:46px;padding:8px 16px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 2px #dcc59a}
+.chips i{width:16px;height:16px;border-radius:50%;flex:none}
+.chips input:checked+span{background:var(--wine);color:#fff;box-shadow:none}
+.chips input:checked+span i{box-shadow:0 0 0 2px #fff}
+.chips input:focus-visible+span{outline:3px solid #1d6fe0;outline-offset:3px}
+
+.steps{list-style:none;margin:34px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px}
+.steps svg{height:150px;margin-bottom:14px}
+.steps p{max-width:34ch}
+@media(max-width:700px){.steps{grid-template-columns:1fr}}
+
+#order{background:var(--deep);color:#fff}
+#cart{margin-top:24px}
+.li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 16px;align-items:center;padding:14px 0;border-bottom:1px solid #8a3a49}
+.li b{display:block}.li small{font-size:14px;color:#f5d5cf}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:44px;height:44px;border:0;border-radius:8px;background:var(--wine);color:#fff;font:700 22px/1 Rubik,Arial;cursor:pointer}
+.qty output{min-width:24px;text-align:center}
+.sum{display:flex;justify-content:space-between;align-items:baseline;padding-top:18px;font-weight:700}
+.form label{display:block;font-weight:500;margin:0 0 16px}
+.form input,.form select,.form textarea{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:0;border-radius:8px;background:#fff;color:var(--ink);font:16px/1.4 Rubik,Arial,sans-serif}
+#say{min-height:26px;margin-top:12px}
+
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:28px;margin:30px 0 0}
+.facts dt{font:700 32px/1 Karantina,Rubik,Arial;color:var(--wine);margin-bottom:6px}
+.facts dd{margin:0}
+footer{background:var(--wine);color:#fff;padding:22px max(5vw,16px)}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <a class="logo" href="#top">יומצ'יק</a>
+  <nav aria-label="ניווט"><a href="#menu">תפריט</a><a href="#build">הרכבה</a><a href="#how">איך מכינים</a><a href="#visit">פרטים</a></nav>
+  <a class="btn alt" href="#order" id="pill">ההזמנה שלי</a>
+</div></header>
+
+<main id="top">
+<section class="hero"><div class="in">
+  <div class="txt">
+    <h1>טוסט נקניק של יומצ'יק</h1>
+    <p>נקניק בשרי בין שתי פרוסות, לחוץ בטוסטר עד שהלחם פריך והנקניק חם.</p>
+    <div class="acts"><a class="btn" href="#menu">לתפריט</a><a class="btn line" href="#build">להרכיב לבד</a></div>
+  </div>
+  <div class="pic"><svg class="disc" id="disc" viewBox="0 0 600 600" aria-hidden="true"></svg><div id="heroPic"></div></div>
+</div><div class="cloth"></div></section>
+
+<section class="band" id="menu"><div class="in">
+  <h2>התפריט</h2>
+  <div id="items"></div>
+  <p class="fine">המנות והמחירים לדוגמה, עד לעדכון התפריט הסופי.</p>
+</div></section>
+
+<section class="band" id="build"><div class="in">
+  <h2>להרכיב טוסט</h2>
+  <p class="sub">ירקות ורטבים כלולים במחיר. נקניק כפול בתוספת.</p>
+  <div class="two" style="margin-top:28px">
+    <div class="stage"><div id="stage"></div><div class="row"><span class="price" id="bp" aria-live="polite"></span><button class="btn" id="addB">להוסיף להזמנה</button></div></div>
+    <form id="bf"></form>
+  </div>
+</div></section>
+
+<section class="band" id="how"><div class="in">
+  <h2>מהלחם ועד ההגשה</h2>
+  <ol class="steps" id="steps"></ol>
+</div></section>
+
+<section class="band" id="order"><div class="in two">
+  <div><h2>ההזמנה שלי</h2><div id="cart"></div></div>
+  <form class="form" id="of">
+    <label>שם<input id="fName" autocomplete="name"></label>
+    <label>מתי לאסוף<select id="fTime"><option>כמה שיותר מהר</option><option>בעוד חצי שעה</option><option>בעוד שעה</option><option>בעוד שעתיים</option></select></label>
+    <label>הערות<textarea id="fNote" rows="3"></textarea></label>
+    <div class="acts"><a class="btn alt" id="wa" target="_blank" rel="noopener">לשלוח בוואטסאפ</a><button type="button" class="btn line" id="copy">להעתיק הזמנה</button></div>
+    <p id="say" role="status"></p>
+  </form>
+</div></section>
+
+<section class="band" id="visit"><div class="in">
+  <h2>באים לאכול</h2>
+  <dl class="facts" id="facts"></dl>
+</div></section>
+</main>
+<footer><div class="in"><a class="logo" href="#top">יומצ'יק</a><span>טוסטים וכריכי נקניק. מטבח בשרי.</span></div></footer>
+
+<script>
+/* ===== פרטי החנות: כאן מעדכנים ===== */
+const SHOP={
+  whatsapp:'',   // מספר בינלאומי בלי + ובלי מקפים: 972 ואחריו המספר בלי ה-0
+  phone:'',
+  address:'',
+  hours:'',
+  kashrut:''
+};
+/* מחיר בש"ח. l = המרכיבים, לפי המפתחות שב-PARTS */
+const MENU=[
+  {id:'classic',n:"יומצ'יק קלאסי",p:32,l:['salami','pickle','ketchup','mustard']},
+  {id:'hot',n:'החריף',p:36,l:['spicy','tomato','onion','chili']},
+  {id:'double',n:'הכפול',p:42,l:['salami','salami','pickle','mustard']},
+  {id:'pastrami',n:'פסטרמה וחרדל',p:38,l:['pastrami','lettuce','pickle','mustard']},
+  {id:'all',n:'הכול בפנים',p:46,l:['salami','pastrami','lettuce','tomato','pickle','onion','mayo']},
+  {id:'kids',n:'טוסט ילדים',p:24,l:['salami','ketchup']}
+];
+const BASE=30,EXTRA=10;
+const PARTS={
+  salami:['סלמי','#c8323a'],spicy:['נקניק חריף','#d9481c'],pastrami:['פסטרמה','#e0808a'],
+  lettuce:['חסה','#6fae3a'],tomato:['עגבנייה','#e8432f'],pickle:['מלפפון חמוץ','#8f9e2e'],onion:['בצל סגול','#a4508b'],
+  ketchup:['קטשופ','#c9141c'],mustard:['חרדל','#e9a800'],mayo:['מיונז','#fff3cf'],chili:["צ'ילי מתוק",'#f0601f']
+};
+const BREADS={white:['לחם לבן','#dc9440','#f7dba4','#b8672a'],rustic:['לחם כפרי','#b8712f','#e6bf86','#8d4c1c'],challah:['חלה','#c96a20','#ffe08e','#98470f']};
+{
+const $=i=>document.getElementById(i),
+ esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),
+ el=(x,y,a,b,f,o='')=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}" ${o}/>`,
+ rnd=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+
+/* ===== ציור הכריך ===== */
+const MEAT={salami:['#c8323a','#8f1a25','#f6c3b4'],spicy:['#d9481c','#96280c','#ffd08a'],pastrami:['#e58a90','#6b3428','#f8c3c0']};
+function layer(k,y,s){
+  const r=rnd(s*977+13);let o='';
+  if(MEAT[k]){const[c,d,f]=MEAT[k];
+    for(let i=0;i<5;i++){const x=98+i*101,t=y+(i%2)*4;
+      o+=el(x,t+11,78,25,d)+el(x,t,78,25,c)+el(x-5,t-3,66,19,'#fff','opacity=".09"');
+      for(let j=0;j<13;j++){const a=r()*6.28,q=.35+r()*.5;o+=el((x+Math.cos(a)*70*q).toFixed(1),(t+Math.sin(a)*22*q).toFixed(1),2.5+r()*4,1.4+r()*1.6,f)}}
+    return[o,30]}
+  if(k==='lettuce'){const w=(dy,f)=>{let p=`M26 ${y-14+dy}`;for(let i=0;i<11;i++)p+=`q${25} ${i%2?44:58} 50 ${i%2?4:-4}`;return`<path d="${p}V${y-30}H26Z" fill="${f}"/>`};
+    return[w(9,'#417d22')+w(0,'#7cba41'),20]}
+  if(k==='tomato'){for(let i=0;i<4;i++){const x=108+i*128;o+=el(x,y+9,74,21,'#a81d17')+el(x,y,74,21,'#e8432f')+el(x,y,60,15,'#f7775a')+el(x-26,y+3,17,6,'#ffd9a0')+el(x+26,y+3,17,6,'#ffd9a0')}return[o,22]}
+  if(k==='pickle'){for(let i=0;i<7;i++){const x=78+i*74,t=y+(i%2)*3;o+=el(x,t+8,44,16,'#4c5c14')+el(x,t,44,16,'#8f9e2e')+el(x,t,36,11.5,'#c6d06a');for(let j=-1;j<2;j++)o+=el(x+j*14,t+3,4,2,'#f1f3bd')}return[o,18]}
+  if(k==='onion'){for(let i=0;i<5;i++){const x=95+i*102;o+=`<g fill="none" stroke-width="6"><ellipse cx="${x}" cy="${y+4}" rx="62" ry="15" stroke="#8b3a75"/><ellipse cx="${x}" cy="${y}" rx="60" ry="14" stroke="#dba3cb"/></g>`}return[o,14]}
+  const c=PARTS[k][1];o=`<rect x="58" y="${y-16}" width="484" height="22" rx="11" fill="${c}"/>`;
+  for(let i=0;i<6;i++){const x=80+i*78+r()*34,h=22+r()*34;o+=`<rect x="${x}" y="${y-8}" width="19" height="${h}" rx="9.5" fill="${c}"/><rect x="${x+4}" y="${y-2}" width="4" height="${h-16}" rx="2" fill="#fff" opacity=".45"/>`}
+  return[o,8]
+}
+const ORDER=['lettuce','salami','spicy','pastrami','tomato','pickle','onion','ketchup','mustard','mayo','chili'];
+function slab(y,b){const[,c,m,d]=BREADS[b];
+  return`<rect x="48" y="${y-52}" width="504" height="54" rx="20" fill="${d}"/><rect x="48" y="${y-56}" width="504" height="48" rx="20" fill="${c}"/><rect x="62" y="${y-44}" width="476" height="28" rx="13" fill="${m}"/>`
+  +[90,170,215,300,362,440,500].map((x,i)=>el(x,y-34+i%3*5,6,2.5,c,'opacity=".55"')).join('')}
+function sandwich(parts,bread='white',label='',steam=0){
+  const L=[...parts].sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b));
+  let y=400,o=el(300,404,275,13,'#33060f','opacity=".25"')+slab(400,bread);y-=54;
+  L.forEach((k,i)=>{const[g,h]=layer(k,y,i+1);o+=g;y-=h});
+  y+=10;const[,c,,d]=BREADS[bread],t=y-46;
+  o+=slab(y,bread)+`<path d="M52 ${t}Q48 ${t-18} 88 ${t-58}Q116 ${t-88} 160 ${t-88}H440Q484 ${t-88} 512 ${t-58}Q552 ${t-18} 548 ${t}Q540 ${t+10} 520 ${t+10}H80Q60 ${t+10} 52 ${t}Z" fill="${c}"/><path d="M96 ${t-56}Q122 ${t-82} 162 ${t-82}H438Q474 ${t-82} 500 ${t-60}" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".35"/>`;
+  for(let x=-190;x<=190;x+=63)o+=`<path d="M${300+x} ${t-6}L${300+x*.76} ${t-70}" stroke="${d}" stroke-width="15" stroke-linecap="round"/><path d="M${300+x+3} ${t-10}L${300+x*.76+2} ${t-66}" stroke="#4a1f0a" stroke-width="6" stroke-linecap="round" opacity=".6"/>`;
+  let top=t-96;
+  if(steam){for(const x of[200,300,400])o+=`<path d="M${x} ${top-4}q-22 -24 0 -46t0 -44" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".8"/>`;top-=104}
+  return`<svg viewBox="0 ${top} 600 ${420-top}" preserveAspectRatio="xMidYMax meet" ${label?`role="img" aria-label="${esc(label)}"`:'aria-hidden="true"'}>${o}</svg>`
+}
+
+/* ===== חלקים קבועים ===== */
+{const r=rnd(77);let o=el(300,300,296,296,'#8f1a25')+el(300,300,280,280,'#c8323a');
+ for(let i=0;i<95;i++){const a=r()*6.28,q=Math.sqrt(r())*255;o+=el((300+Math.cos(a)*q).toFixed(0),(300+Math.sin(a)*q).toFixed(0),5+r()*13,4+r()*9,i%3?'#f3b5a6':'#e27f78')}
+ $('disc').innerHTML=o}
+$('heroPic').innerHTML=sandwich(['salami','salami','lettuce','tomato','pickle','mustard'],'white','טוסט נקניק עם חסה, עגבנייה, מלפפון חמוץ וחרדל',1);
+const names=l=>[...new Set(l)].map(k=>PARTS[k][0]+(l.filter(x=>x===k).length>1?' כפול':'')).join(', ');
+$('items').innerHTML=MENU.map(m=>`<article>${sandwich(m.l)}<div class="row"><h3>${esc(m.n)}</h3><span class="price">${m.p} ₪</span></div><p>${names(m.l)}</p><button class="btn alt" data-add="${m.id}" aria-label="להוסיף ${esc(m.n)} להזמנה">להוסיף להזמנה</button></article>`).join('');
+const press=(open)=>`<rect x="70" y="330" width="460" height="60" rx="14" fill="#4a0713"/><rect x="90" y="312" width="420" height="22" rx="6" fill="#8b8f94"/><g transform="rotate(${open} 90 250)"><rect x="90" y="232" width="420" height="22" rx="6" fill="#8b8f94"/><rect x="70" y="180" width="460" height="56" rx="14" fill="#d42a2f"/><rect x="84" y="188" width="432" height="8" rx="4" fill="#fff" opacity=".35"/><rect x="500" y="196" width="90" height="22" rx="11" fill="#33060f"/></g>`;
+$('steps').innerHTML=[
+ [`<svg viewBox="0 220 600 200" aria-hidden="true">${slab(400,'white')}${layer('salami',346,3)[0]}</svg>`,'מסדרים','פרוסות הנקניק מונחות בחפיפה, עד קצה הלחם.'],
+ [`<svg viewBox="0 160 600 250" aria-hidden="true"><rect x="110" y="254" width="380" height="58" rx="14" fill="#dc9440"/><rect x="100" y="276" width="400" height="14" rx="7" fill="#c8323a"/>${press(0)}</svg>`,'לוחצים','הטוסטר נסגר, הלחם מקבל פסים והנקניק מתחמם.'],
+ [`<svg viewBox="0 160 600 260" aria-hidden="true">${sandwich(['salami','pickle','mustard']).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</svg>`,'מגישים','ירקות ורטבים נכנסים בסוף, והטוסט יוצא חם.']
+].map(([s,h,p])=>`<li>${s}<h3>${h}</h3><p>${p}</p></li>`).join('');
+$('facts').innerHTML=[['כתובת','address'],['שעות פתיחה','hours'],['טלפון','phone'],['כשרות','kashrut']].map(([t,k])=>`<div><dt>${t}</dt><dd>${SHOP[k]?(k==='phone'?`<a href="tel:${esc(SHOP[k])}" dir="ltr">${esc(SHOP[k])}</a>`:esc(SHOP[k])):'יתעדכן בקרוב'}</dd></div>`).join('');
+
+const G=[['bread','לחם',Object.keys(BREADS),0],['meat','נקניק',['salami','spicy','pastrami'],0],['size','כמות נקניק',['1','2'],0],['veg','ירקות',['lettuce','tomato','pickle','onion'],1],['sauce','רטבים',['ketchup','mustard','mayo','chili'],1]];
+$('bf').innerHTML=G.map(([g,t,ks,multi])=>`<fieldset><legend>${t}</legend><div class="chips">${ks.map(k=>{
+  const[n,c]=g==='bread'?BREADS[k]:g==='size'?[k==='1'?'רגיל':`כפול, עוד ${EXTRA} ₪`]:PARTS[k];
+  return`<label><input type="${multi?'checkbox':'radio'}" name="${g}" id="b-${k}" value="${k}"><span>${c?`<i style="background:${c}"></i>`:''}${n}</span></label>`}).join('')}</div></fieldset>`).join('');
+
+/* ===== מצב ===== */
+const KEY='yumchik-order';
+let S={cart:[],b:{bread:['white'],meat:['salami'],size:['1'],veg:['tomato','pickle'],sauce:['mustard']},name:'',time:'',note:''};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const bParts=()=>[...S.b.meat,...(S.b.size[0]==='2'?S.b.meat:[]),...S.b.veg,...S.b.sauce];
+const bPrice=()=>BASE+(S.b.size[0]==='2'?EXTRA:0);
+const total=()=>S.cart.reduce((a,c)=>a+c.p*c.q,0);
+function text(){return["שלום יומצ'יק, אשמח להזמין:",...S.cart.map(c=>`${c.q} × ${c.n} (${c.d}) – ${c.p*c.q} ₪`),`סה"כ: ${total()} ₪`,`איסוף: ${$('fTime').value}`,S.name&&`שם: ${S.name}`,S.note&&`הערות: ${S.note}`].filter(Boolean).join('\n')}
+function link(){const on=S.cart.length>0,w=$('wa');w.setAttribute('aria-disabled',!on);on?w.href=`https://wa.me/${SHOP.whatsapp}?text=${encodeURIComponent(text())}`:w.removeAttribute('href');$('copy').disabled=!on;$('copy').setAttribute('aria-disabled',!on)}
+function drawCart(){
+  const n=S.cart.reduce((a,c)=>a+c.q,0);
+  $('pill').textContent=n?`ההזמנה שלי (${n}), ${total()} ₪`:'ההזמנה שלי';
+  $('cart').innerHTML=n?S.cart.map((c,i)=>`<div class="li"><div><b>${esc(c.n)}</b><small>${esc(c.d)}</small></div><div class="qty"><button data-q="${i},1" aria-label="עוד אחד: ${esc(c.n)}">+</button><output>${+c.q}</output><button data-q="${i},-1" aria-label="להוריד אחד: ${esc(c.n)}">−</button></div><b>${c.p*c.q} ₪</b></div>`).join('')+`<div class="sum"><span>סה"כ</span><span class="price">${total()} ₪</span></div>`
+   :'<p>עוד לא בחרת טוסט. אפשר להוסיף מ<a href="#menu">התפריט</a> או <a href="#build">להרכיב לבד</a>.</p>';
+  link();save()}
+function drawB(){$('stage').innerHTML=sandwich(bParts(),S.b.bread[0],'הטוסט שלך: '+names(bParts()));$('bp').textContent=bPrice()+' ₪';save()}
+function add(n,d,p){const x=S.cart.find(c=>c.n===n&&c.d===d);x?x.q++:S.cart.push({n,d,p,q:1});$('say').textContent='';drawCart()}
+const flash=b=>{b.textContent='נוסף להזמנה';clearTimeout(b.t);b.t=setTimeout(()=>b.textContent='להוסיף להזמנה',1400)};
+
+$('items').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;const m=MENU.find(m=>m.id===b.dataset.add);add(m.n,names(m.l),m.p);flash(b)};
+$('addB').onclick=e=>{add('טוסט בהרכבה',BREADS[S.b.bread[0]][0]+', '+names(bParts()),bPrice());flash(e.currentTarget)};
+$('bf').onsubmit=$('of').onsubmit=e=>e.preventDefault();
+$('bf').onchange=()=>{for(const[g]of G)S.b[g]=[...document.querySelectorAll(`[name=${g}]:checked`)].map(i=>i.value);drawB()};
+$('cart').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;const[i,d]=b.dataset.q.split(',').map(Number);if((S.cart[i].q+=d)<1)S.cart.splice(i,1);drawCart();document.querySelector(`[data-q="${i},${d}"]`)?.focus()};
+$('of').oninput=()=>{S.name=$('fName').value.trim();S.time=$('fTime').value;S.note=$('fNote').value.trim();link();save()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text());$('say').textContent='ההזמנה הועתקה. אפשר להדביק בכל הודעה.'}catch{$('say').textContent='ההעתקה נחסמה בדפדפן הזה. אפשר לשלוח בוואטסאפ.'}};
+$('wa').onclick=()=>{$('say').textContent=SHOP.whatsapp?'ההזמנה מוכנה בוואטסאפ. נשאר ללחוץ שם על שליחה.':'ההזמנה מוכנה בוואטסאפ. צריך לבחור שם למי לשלוח.'};
+
+function start(d){
+  if(!d?.cart)try{d=JSON.parse(localStorage.getItem(KEY))}catch{}
+  if(d?.cart&&d.b)S={...S,...d,b:{...S.b,...d.b}};
+  for(const[g]of G)document.querySelectorAll(`[name=${g}]`).forEach(i=>i.checked=S.b[g].includes(i.value));
+  $('fName').value=S.name;$('fNote').value=S.note;if(S.time)$('fTime').value=S.time;
+  drawB();drawCart()}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>
