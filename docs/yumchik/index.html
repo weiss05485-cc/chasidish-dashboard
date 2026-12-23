@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="favicon.png">
 <title>יומצ'יק טוסט נקניק</title>
-<meta name="claude:search" content="Hebrew website for Yumchik, a sandwich shop that makes hot pressed toasts with sausage and salami. Visitors browse the menu, build their own toast while a drawing of it updates, and collect an order to send by WhatsApp. Mustard yellow and burgundy with large illustrated sandwiches. Also: deli site, restaurant landing page, online order form.">
+<meta name="claude:search" content="Hebrew website for Yumchik, a sandwich shop that makes hot pressed toasts with sausage and salami. Visitors browse the menu, build their own toast while a drawing of it updates, and collect an order to send by WhatsApp. Cream, mustard yellow, red and brown with the shop logo and illustrated sandwiches. Also: deli site, restaurant landing page, online order form.">
 <meta name="description" content="יומצ'יק – טוסט נקניק בשרי, חם מהלחיצה. תפריט, הרכבה עצמית והזמנה בוואטסאפ.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karantina:wght@700&family=Rubik:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light;--mustard:#ffc629;--wine:#7d1023;--deep:#4a0713;--red:#d42a2f;--paper:#fff8e6;--ink:#33060f}
+:root{color-scheme:light;--mustard:#f6b830;--wine:#6e1d0c;--deep:#431300;--red:#ce4032;--paper:#faf6ea;--ink:#3a1000}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:76px}
 body{margin:0;background:var(--mustard);color:var(--ink);font:17px/1.55 Rubik,Arial,sans-serif;overflow-x:clip}
@@ -22,32 +23,34 @@ svg{display:block;width:100%}
 .band{padding:clamp(44px,6vw,84px) max(5vw,16px)}
 .in{max-width:1240px;margin:auto}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 24px;border:0;border-radius:8px;background:var(--red);color:#fff;font:700 17px/1.2 Rubik,Arial,sans-serif;text-decoration:none;cursor:pointer}
-.btn:hover{background:#b51f26}
+.btn:hover{background:#b23225}
 .btn.alt{background:var(--mustard);color:var(--ink)}
-.btn.alt:hover{background:#ffd75f}
+.btn.alt:hover{background:#ffcb57}
 .btn.line{background:none;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 .btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 :focus-visible{outline:3px solid #1d6fe0;outline-offset:3px}
 
 header{position:sticky;top:0;z-index:5;background:var(--wine);color:#fff}
 header .in{display:flex;align-items:center;gap:8px 26px;padding:8px max(5vw,16px);max-width:none}
-.logo{font-size:40px;color:var(--mustard);text-decoration:none;margin-inline-end:auto}
+.logo{display:flex;align-items:center;gap:10px;font-size:40px;color:var(--mustard);text-decoration:none;margin-inline-end:auto}
+.logo img{flex:none;width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--paper)}
 nav{display:flex;gap:4px}
 nav a{padding:10px;text-decoration:none}
 nav a:hover{text-decoration:underline}
+#pill{white-space:nowrap}
 @media(max-width:760px){nav{display:none}}
+@media(max-width:480px){#pill{padding-inline:12px;font-size:15px}.logo{font-size:34px;gap:8px}.logo img{width:44px;height:44px}}
 
-.hero{position:relative;overflow:hidden;padding:0 max(5vw,16px)}
+.hero{position:relative;overflow:hidden;padding:0 max(5vw,16px);background:var(--paper)}
 .hero .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:center;min-height:min(640px,82vh);gap:24px}
 .hero h1{font-size:clamp(76px,10.5vw,148px);line-height:.82;color:var(--wine)}
 .hero p{font-size:20px;max-width:30ch;margin:20px 0 26px}
 .txt{position:relative;z-index:2;padding-block:40px 90px}
 .acts{display:flex;flex-wrap:wrap;gap:12px}
-.pic{position:relative;align-self:end;padding-bottom:26px;z-index:1}
-.disc{position:absolute;width:84%;left:8%;top:44%;transform:translateY(-56%)}
-#heroPic{position:relative;width:112%;margin-inline-start:-6%}
-.cloth{position:absolute;inset:auto 0 0;height:74px;background:repeating-conic-gradient(var(--red) 0 25%,#fff 0 50%) 0 0/37px 37px;border-top:5px solid var(--deep)}
-@media(max-width:700px){.hero .in{grid-template-columns:1fr;gap:0}.txt{padding-block:36px 0}.pic{margin-top:44px}}
+.pic{position:relative;align-self:center;padding-bottom:74px;z-index:1}
+.pic img{display:block;width:min(100%,600px);height:auto;margin:auto;mix-blend-mode:multiply}
+.cloth{position:absolute;inset:auto 0 0;height:74px;background:repeating-conic-gradient(var(--red) 0 25%,var(--mustard) 0 50%) 0 0/37px 37px;border-top:5px solid var(--deep)}
+@media(max-width:700px){.hero .in{grid-template-columns:1fr;gap:0}.txt{padding-block:36px 0}.pic{margin-top:0}.txt{text-align:center}.hero p{margin-inline:auto}.hero .acts{justify-content:center}}
 
 #menu{background:var(--wine);color:#fff}
 .sub{margin:10px 0 0;max-width:60ch}
@@ -105,7 +108,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
 </head>
 <body>
 <header><div class="in">
-  <a class="logo" href="#top">יומצ'יק</a>
+  <a class="logo" href="#top"><img src="logo.jpg" alt="" width="52" height="52">יומצ'יק</a>
   <nav aria-label="ניווט"><a href="#menu">תפריט</a><a href="#build">הרכבה</a><a href="#how">איך מכינים</a><a href="#visit">פרטים</a></nav>
   <a class="btn alt" href="#order" id="pill">ההזמנה שלי</a>
 </div></header>
@@ -117,7 +120,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
     <p>נקניק בשרי בין שתי פרוסות, לחוץ בטוסטר עד שהלחם פריך והנקניק חם.</p>
     <div class="acts"><a class="btn" href="#menu">לתפריט</a><a class="btn line" href="#build">להרכיב לבד</a></div>
   </div>
-  <div class="pic"><svg class="disc" id="disc" viewBox="0 0 600 600" aria-hidden="true"></svg><div id="heroPic"></div></div>
+  <div class="pic"><img src="logo.jpg" width="880" height="880" alt="הלוגו של יומצ'יק: נקניקייה עם כובע שף ומרית ליד טוסט נקניק חם"></div>
 </div><div class="cloth"></div></section>
 
 <section class="band" id="menu"><div class="in">
@@ -156,7 +159,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
   <dl class="facts" id="facts"></dl>
 </div></section>
 </main>
-<footer><div class="in"><a class="logo" href="#top">יומצ'יק</a><span>טוסטים וכריכי נקניק. מטבח בשרי.</span></div></footer>
+<footer><div class="in"><a class="logo" href="#top"><img src="logo.jpg" alt="" width="52" height="52">יומצ'יק</a><span>טוסטים וכריכי נקניק. מטבח בשרי.</span></div></footer>
 
 <script>
 /* ===== פרטי החנות: כאן מעדכנים ===== */
@@ -224,10 +227,6 @@ function sandwich(parts,bread='white',label='',steam=0){
 }
 
 /* ===== חלקים קבועים ===== */
-{const r=rnd(77);let o=el(300,300,296,296,'#8f1a25')+el(300,300,280,280,'#c8323a');
- for(let i=0;i<95;i++){const a=r()*6.28,q=Math.sqrt(r())*255;o+=el((300+Math.cos(a)*q).toFixed(0),(300+Math.sin(a)*q).toFixed(0),5+r()*13,4+r()*9,i%3?'#f3b5a6':'#e27f78')}
- $('disc').innerHTML=o}
-$('heroPic').innerHTML=sandwich(['salami','salami','lettuce','tomato','pickle','mustard'],'white','טוסט נקניק עם חסה, עגבנייה, מלפפון חמוץ וחרדל',1);
 const names=l=>[...new Set(l)].map(k=>PARTS[k][0]+(l.filter(x=>x===k).length>1?' כפול':'')).join(', ');
 $('items').innerHTML=MENU.map(m=>`<article>${sandwich(m.l)}<div class="row"><h3>${esc(m.n)}</h3><span class="price">${m.p} ₪</span></div><p>${names(m.l)}</p><button class="btn alt" data-add="${m.id}" aria-label="להוסיף ${esc(m.n)} להזמנה">להוסיף להזמנה</button></article>`).join('');
 const press=(open)=>`<rect x="70" y="330" width="460" height="60" rx="14" fill="#4a0713"/><rect x="90" y="312" width="420" height="22" rx="6" fill="#8b8f94"/><g transform="rotate(${open} 90 250)"><rect x="90" y="232" width="420" height="22" rx="6" fill="#8b8f94"/><rect x="70" y="180" width="460" height="56" rx="14" fill="#d42a2f"/><rect x="84" y="188" width="432" height="8" rx="4" fill="#fff" opacity=".35"/><rect x="500" y="196" width="90" height="22" rx="11" fill="#33060f"/></g>`;
