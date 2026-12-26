@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<title>שליחת תמונות להדפסה</title>
+<style>
+:root{--ink:#16232e;--soft:#5b6b78;--line:#d6dee4;--bg:#f2f5f7;--act:#0b6e63;--act-soft:#dff1ee;--warn:#a3341f}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:17px/1.4 system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg);padding:18px 16px 120px}
+h1{font-size:28px;line-height:1.15;margin:4px 0 6px}p{color:var(--soft);margin:0 0 16px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;min-height:48px;padding:8px 14px}
+:focus-visible{outline:3px solid #f0a92b;outline-offset:2px}button:disabled{opacity:.5}
+.go{background:var(--act);border-color:var(--act);color:#fff;font-weight:600;font-size:19px;min-height:56px;width:100%}
+.pick{width:100%;border:2px dashed var(--act);background:var(--act-soft);font-weight:600;min-height:64px}
+.on{background:var(--ink);border-color:var(--ink);color:#fff}
+label{display:block;font-weight:600;margin:16px 0 6px}label+input,label+select{width:100%}
+#items{margin-top:16px;display:grid;gap:10px}
+.it{display:grid;grid-template-columns:92px 1fr;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px;content-visibility:auto;contain-intrinsic-size:auto 116px}
+.th{width:92px;height:98px;border-radius:8px;background:#e6ebef;display:grid;place-items:center;overflow:hidden;font-weight:700;color:var(--soft)}.th img{width:100%;height:98px;object-fit:cover}
+.it select{width:100%;margin-bottom:6px}.q{display:flex;align-items:center;gap:6px}.q button{width:46px;padding:0;font-size:22px}.q b{min-width:2ch;text-align:center}.q .rm{width:auto;font-size:15px;padding:0 12px;margin-inline-start:auto;color:var(--warn)}
+.two{display:flex;gap:8px}.two button{flex:1}
+#bar{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+#sum{text-align:center;font-weight:600;margin-bottom:8px}.err{color:var(--warn);font-weight:600;margin:10px 0}
+.full{min-height:75vh;display:flex;flex-direction:column;justify-content:center;text-align:center}progress{width:100%;height:20px;accent-color:var(--act)}
+#num{font-size:120px;font-weight:700;line-height:1;color:var(--act)}
+</style></head><body>
+<main id="edit" hidden><h1 id="title"></h1><p>בוחרים תמונות או מסמכים, קובעים גודל וכמות, ושולחים לדלפק.</p>
+ <button class="pick" id="pick">בחירת תמונות וקבצים</button><input type="file" id="file" multiple hidden>
+ <p class="err" id="note"></p>
+ <div id="rest" hidden><div id="allBox"><label for="allSize">גודל לכל התמונות</label><select id="allSize"></select></div><div id="items"></div>
+ <div id="fillBox"><label>התאמת התמונה לנייר</label><div class="two"><button data-fill="1">מילוי הנייר</button><button data-fill="0">תמונה שלמה</button></div><p id="fillNote" style="margin:6px 0 0"></p></div>
+ <label for="name">שם</label><input id="name" maxlength="60" autocomplete="name"><label for="tel">טלפון</label><input id="tel" type="tel" maxlength="20" dir="ltr" autocomplete="tel">
+ <div id="bar"><div id="sum"></div><button class="go" id="send">שליחה להדפסה</button></div></div></main>
+<main id="up" class="full" hidden><h1>שולחים את הקבצים</h1><p>נא להשאיר את הדף פתוח ואת הטלפון מחובר ל־Wi-Fi.</p><progress id="prog" max="100"></progress><p id="pct" style="margin-top:12px"></p></main>
+<main id="done" class="full" hidden><p>מספר ההזמנה שלך</p><div id="num"></div><h1 style="margin-top:20px">ההזמנה התקבלה</h1><p id="price"></p><button id="again">הזמנה נוספת</button></main>
+<main id="fatal" class="full" hidden><h1 id="fatalText"></h1></main>
+<script>
+const $=id=>document.getElementById(id),KEY=location.pathname.split('/').pop();
+const PHOTO='jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp gif psd jp2 tga ppm cr2 cr3 crw nef nrw arw srf sr2 dng orf rw2 raf pef srw raw 3fr iiq erf mrw x3f kdc dcr mos rwl'.split(' '),DOC='pdf doc docx docm odt rtf txt xls xlsx xlsm ods csv ppt pptx pptm pps ppsx odp'.split(' ');
+const MIME={'image/jpeg':'jpg','image/png':'png','image/heic':'heic','image/heif':'heif','image/webp':'webp','application/pdf':'pdf'};
+let C,items=[],fill=true,size={},busy=false;
+const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069');
+function el(t,p={},...k){const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
+function show(v){['edit','up','done','fatal'].forEach(x=>$(x).hidden=x!==v);scrollTo(0,0)}
+const money=n=>(Number.isInteger(n)?n:n.toFixed(2))+' '+C.currency,products=k=>C.products.filter(p=>p.kind===k),prod=id=>C.products.find(p=>p.id===id);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function req(method,path,body,order,onprog){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open(method,'/api/phone/'+path);x.setRequestHeader('X-Key',KEY);if(order)x.setRequestHeader('X-Order',order);
+  if(onprog)x.upload.onprogress=e=>onprog(e.loaded);
+  x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch{}x.status===200?ok(d):no(Object.assign(new Error(d.error||'השליחה נכשלה'),{final:x.status<500||x.status===503}))};
+  x.onerror=x.onabort=x.ontimeout=()=>no(new Error('אין חיבור למחשב של החנות. בדקו שהטלפון מחובר ל־Wi-Fi של החנות'));
+  x.send(body===undefined?null:body instanceof Blob?body:JSON.stringify(body))})}
+async function retry(f){for(let i=0;;i++){try{return await f()}catch(e){if(e.final||i>=4)throw e;await wait(1500*(i+1))}}}
+const options=(k,cur)=>products(k).map(p=>new Option(dims(p.name)+(p.price?' · '+money(p.price)+(k==='doc'?' לעמוד':''):''),p.id,false,p.id===cur));
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=()=>{const skipped=[];for(const f of $('file').files){
+  let name=f.name||'file',ext=name.includes('.')?name.split('.').pop().toLowerCase():'';if(!PHOTO.includes(ext)&&!DOC.includes(ext)&&MIME[f.type]){ext=MIME[f.type];name+='.'+ext}
+  const kind=PHOTO.includes(ext)?'photo':DOC.includes(ext)?'doc':null;
+  if(!kind||!f.size||f.size>500*1048576||items.length>=300||!products(kind).length){skipped.push(name);continue}
+  if(items.some(i=>i.f.name===f.name&&i.f.size===f.size&&i.f.lastModified===f.lastModified))continue;
+  const it={f,name,ext,kind,product:size[kind],copies:1};items.push(it);$('items').append(row(it))}
+  $('file').value='';$('note').textContent=skipped.length?`${skipped.length} קבצים לא נוספו (סוג לא נתמך, קובץ גדול מדי או יותר מ־300 קבצים)`:'';draw()};
+function row(it){const th=el('div',{className:'th'});if(it.kind==='photo'){it.url=URL.createObjectURL(it.f);const im=el('img',{alt:'',src:it.url,loading:'lazy',decoding:'async'});im.onerror=()=>th.replaceChildren(it.ext.toUpperCase());th.append(im)}else th.append(it.ext.toUpperCase());
+  const s=el('select',{ariaLabel:'גודל'});s.append(...options(it.kind,it.product));s.onchange=()=>{it.product=s.value;draw()};it.sel=s;
+  const n=el('b',{textContent:1}),set=d=>{it.copies=Math.max(1,Math.min(999,it.copies+d));n.textContent=it.copies;draw()};
+  const r=el('div',{className:'it'},th,el('div',{},s,el('div',{className:'q'},el('button',{textContent:'+',ariaLabel:'עוד',onclick:()=>set(1)}),n,el('button',{textContent:'−',ariaLabel:'פחות',onclick:()=>set(-1)}),el('button',{className:'rm',textContent:'הסרה',onclick:()=>{items.splice(items.indexOf(it),1);if(it.url)URL.revokeObjectURL(it.url);r.remove();draw()}}))));return r}
+function draw(){$('rest').hidden=!items.length;const ph=items.some(i=>i.kind==='photo');$('allBox').hidden=$('fillBox').hidden=!ph;$('pick').textContent=items.length?'הוספת קבצים':'בחירת תמונות וקבצים';
+  let t=0,known=true;for(const i of items){const p=prod(i.product).price;if(!p||i.kind==='doc')known=false;else t+=p*i.copies}
+  $('sum').textContent=(items.length===1?'קובץ אחד':`${items.length} קבצים`)+' · '+(known?money(t):'המחיר ייקבע בדלפק');
+  document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך, ייתכנו שוליים לבנים.'}
+$('allSize').onchange=()=>{size.photo=$('allSize').value;items.filter(i=>i.kind==='photo').forEach(i=>{i.product=i.sel.value=size.photo});draw()};
+document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{fill=b.dataset.fill==='1';draw()});
+$('send').onclick=async()=>{if(busy)return;if(!$('name').value.trim()&&!$('tel').value.trim()){$('note').textContent='נא למלא שם או טלפון';$('name').focus();$('sum').textContent='נא למלא שם או טלפון';return}
+  busy=true;$('note').textContent='';show('up');const total=items.reduce((a,i)=>a+i.f.size,0);let before=0;
+  const prog=n=>{const p=Math.min(100,Math.round((before+n)/total*100));$('prog').value=p;$('pct').textContent=p+'%'};prog(0);
+  try{const o=await req('POST','orders',{name:$('name').value,phone:$('tel').value,fill,files:items.map(i=>({name:i.name,size:i.f.size})),lines:items.map((i,n)=>({file:n,product:i.product,copies:i.copies}))});
+    for(let n=0;n<items.length;n++){await retry(()=>req('PUT',`orders/${o.id}/files/${n}`,items[n].f,o.secret,prog));before+=items[n].f.size;prog(0)}
+    const r=await retry(()=>req('POST',`orders/${o.id}/commit`,{},o.secret));$('num').textContent=r.number;$('price').textContent=r.total!=null?'לתשלום בדלפק: '+money(r.total):'המחיר ייקבע בדלפק.';
+    items.forEach(i=>i.url&&URL.revokeObjectURL(i.url));items=[];$('items').replaceChildren();draw();show('done')}
+  catch(e){show('edit');$('note').textContent=e.message}busy=false};
+$('again').onclick=()=>show('edit');
+addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
+retry(()=>req('GET','config')).then(c=>{C=c;for(const k of ['photo','doc'])size[k]=products(k)[0]?.id;$('allSize').append(...options('photo',size.photo));$('title').textContent='הדפסת תמונות ב'+c.shop;draw();show('edit')}).catch(e=>{$('fatalText').textContent=e.message;show('fatal')});
+</script></body></html>

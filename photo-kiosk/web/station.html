@@ -44,6 +44,9 @@ progress{width:min(560px,86vw);height:22px;accent-color:var(--act)}
 .err{color:var(--warn);font-weight:600;min-height:1.4em}
 table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px solid var(--line);text-align:right}td:last-child,th:last-child{text-align:left}
 #offline{background:var(--warn);color:#fff;text-align:center;padding:8px}
+#phone{display:flex;gap:36px;justify-content:center;flex-wrap:wrap;margin-top:34px;padding-top:28px;border-top:1px solid var(--line);width:min(860px,94vw)}
+#phone figure{margin:0;width:250px}#phone img{width:200px;height:200px;border-radius:10px;display:block;margin:0 auto 8px}#phone figcaption{font-size:17px}#phone bdi{font-weight:600}
+#phone h2{width:100%;margin:0 0 -12px;font-size:26px}
 </style></head><body>
 <div id="offline" hidden></div>
 
@@ -57,7 +60,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
  <button class="go">חיבור</button></form></section>
 
 <section id="welcome" class="view center" hidden>
- <h1 id="shopName"></h1><p id="welcomeText"></p><div class="row" id="drives" style="justify-content:center"></div></section>
+ <h1 id="shopName"></h1><p id="welcomeText"></p><div class="row" id="drives" style="justify-content:center"></div><div id="phone" hidden></div></section>
 
 <section id="gallery" class="view" hidden>
  <div class="bar row"><div class="row" id="tabs"></div><div class="grow"></div><button id="cancel">ביטול וסיום</button></div>
@@ -125,6 +128,12 @@ function welcome(){
   const sig=JSON.stringify(d);
   if($('drives').dataset.sig!==sig){$('drives').dataset.sig=sig;$('drives').replaceChildren(...d.map(x=>el('button',{className:'go',textContent:(x.label||'כרטיס')+' ('+x.path.replace(/[\\/]+$/,'').split('/').pop()+')',onclick:()=>api('/api/open',{drive:x.id}).then(tick).catch(()=>{})})));
     if(d.length===1&&!welcome.skip)api('/api/open',{drive:d[0].id}).then(tick).catch(()=>{});welcome.skip=false}
+  const ph=S.shop.phone,ps=JSON.stringify(ph||null);$('phone').hidden=!ph;
+  if(ph&&$('phone').dataset.sig!==ps){$('phone').dataset.sig=ps;const w=ph.wifi;
+    const fig=(src,alt,...cap)=>el('figure',{},el('img',{src,alt}),el('figcaption',{},...cap));
+    $('phone').replaceChildren(el('h2',{textContent:'התמונות בטלפון? שולחים בסריקה'}),
+     ...(w?[fig(w.qr,'קוד חיבור ל־Wi-Fi','1. סורקים כדי להתחבר ל־Wi-Fi ',el('bdi',{textContent:w.name}),...(w.password?[el('br'),'סיסמה: ',el('bdi',{textContent:w.password})]:[]))]:[]),
+     fig(ph.qr,'קוד להזמנה מהטלפון',w?'2. סורקים כדי לבחור תמונות':'מתחברים ל־Wi-Fi של החנות וסורקים'))}
   show('welcome')}
 async function load(){
   const d=await api('/api/files');if(d.session!==session)return;

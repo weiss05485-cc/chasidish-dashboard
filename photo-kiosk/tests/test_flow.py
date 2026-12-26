@@ -161,6 +161,38 @@ class Flow(unittest.TestCase):
         self.assertEqual(path.parent, (self.shop.orders / made["id"] / "files").resolve())
         self.assertEqual(call(f"{self.m}/api/station/orders/{made['id']}/commit", {}, key)[0], 409)
 
+    def test_phone_order(self):
+        phone = {"X-Key": self.shop.settings["phone_key"]}
+        api = self.m + "/api/phone/"
+        body = {"name": "רות", "files": [{"name": "image.jpg", "size": 5}],
+                "lines": [{"file": 0, "product": "10x15", "copies": 2}]}
+        self.assertEqual(call(f"{self.m}/p/{phone['X-Key']}")[0], 200)
+        self.assertEqual(call(self.m + "/p/wrong")[0], 403)
+        self.assertEqual(call(api + "config", headers={"X-Key": "wrong"})[0], 403)
+        self.assertNotIn("phone", call(api + "config", headers=phone)[1])
+        self.assertEqual(call(self.m + "/api/station/config", headers=phone)[0], 401)  # QR key is not a station key
+        self.assertEqual(call(api + "orders", {**body, "name": ""}, phone)[0], 400)
+        self.assertEqual(call(api + "orders", {**body, "files": [{"name": "a.jpg", "size": 2**31}]}, phone)[0], 400)
+        made = call(api + "orders", body, phone)[1]
+
+        def put(headers):
+            req = urllib.request.Request(f"{api}orders/{made['id']}/files/0", b"12345", {**phone, **headers}, method="PUT")
+            try:
+                return urllib.request.urlopen(req).status
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual(put({}), 404)
+        self.assertEqual(put({"X-Order": made["secret"]}), 200)
+        self.assertEqual(call(f"{api}orders/{made['id']}/commit", {}, phone)[0], 404)
+        done = call(f"{api}orders/{made['id']}/commit", {}, {**phone, "X-Order": made["secret"]})
+        self.assertEqual((done[0], done[1]["number"]), (200, 1))
+        self.assertEqual(call(self.m + "/api/orders")[1][0]["station"], "טלפון")
+        station = self.shop.create({"files": body["files"], "lines": body["lines"]})
+        self.assertEqual(call(f"{api}orders/{station['id']}/commit", {}, {**phone, "X-Order": ""})[0], 404)
+        self.shop.settings["phone_enabled"] = False
+        self.assertEqual(call(api + "config", headers=phone)[0], 403)
+        self.assertIsNone(call(self.m + "/api/station/config", headers={"X-Key": self.shop.settings["key"]})[1]["phone"])
+
     def test_restart_keeps_orders_and_flags_interrupted_print(self):
         self.connect()
         session, files = self.scan()

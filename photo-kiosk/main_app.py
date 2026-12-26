@@ -14,11 +14,16 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import segno
+import segno.helpers
+
 import media
 import printing
 from web_common import (ROOT, Handler, HttpError, Server, log, open_url, read_json, setup_logging, write_json)
 
 PORT = 8377
+PHONE_MAX_FILES, PHONE_MAX_FILE = 300, 500 * 2**20
+PHONE_MAX_UPLOADING = 40  # unfinished phone orders at once
 ORDER_RE = re.compile(r"\d{8}-\d{3,}")
 
 
@@ -29,6 +34,7 @@ def product(pid, name, kind, w, h, **extra):
 
 DEFAULTS = {
     "shop": "פוטו", "currency": "₪", "auto_print": False, "keep_days": 30,
+    "phone_enabled": True, "wifi_name": "", "wifi_password": "",
     "products": [
         product("10x15", "10×15", "photo", 102, 152), product("13x18", "13×18", "photo", 127, 178),
         product("15x20", "15×20", "photo", 152, 203), product("20x30", "20×30", "photo", 203, 305),
@@ -67,6 +73,8 @@ class Shop:
         self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
         if not self.settings.get("key"):
             self.settings["key"] = secrets.token_hex(4).upper()
+        if not self.settings.get("phone_key"):  # printed on the public QR: only allows sending orders
+            self.settings["phone_key"] = secrets.token_urlsafe(9)
         self.save_settings()
         self.live = {}
         for d in sorted(self.orders.iterdir()):
@@ -114,7 +122,7 @@ class Shop:
         return next((p for p in self.settings["products"] if p["id"] == pid), None)
 
     # --- receiving
-    def create(self, body):
+    def create(self, body, **extra):
         files, lines = body.get("files"), body.get("lines")
         if not isinstance(files, list) or not isinstance(lines, list) or not files or not lines \
                 or len(files) > 5000 or len(lines) > 20000:
@@ -122,7 +130,7 @@ class Shop:
         order = {"station": text(body.get("station"), 40), "name": text(body.get("name"), 60),
                  "phone": text(body.get("phone"), 30), "fill": bool(body.get("fill", True)),
                  "status": "uploading", "total": None, "files": [], "lines": [],
-                 "created": datetime.now().isoformat(timespec="seconds")}
+                 "created": datetime.now().isoformat(timespec="seconds"), **extra}
         for n, f in enumerate(files):
             name = text(f.get("name"), 200) if isinstance(f, dict) else ""
             kind = media.kind(name)
@@ -154,6 +162,20 @@ class Shop:
             self.save(order)
             self.live[order["id"]] = order
         return order
+
+    def create_from_phone(self, body):
+        files = body.get("files")
+        if not isinstance(files, list) or len(files) > PHONE_MAX_FILES:
+            raise HttpError(400, f"אפשר לשלוח עד {PHONE_MAX_FILES} קבצים בהזמנה")
+        sizes = [number(f.get("size") if isinstance(f, dict) else None, 1, 2**40, True) for f in files]
+        if max(sizes, default=0) > PHONE_MAX_FILE:
+            raise HttpError(400, "אחד הקבצים גדול מדי לשליחה מהטלפון")
+        if not text(body.get("name"), 60) and not text(body.get("phone"), 30):
+            raise HttpError(400, "נא למלא שם או טלפון")
+        if shutil.disk_usage(self.orders).free < sum(sizes) + 2 * 2**30 or sum(
+                o["status"] == "uploading" and "secret" in o for o in list(self.live.values())) >= PHONE_MAX_UPLOADING:
+            raise HttpError(503, "אי אפשר לקבל הזמנות מהטלפון כרגע, פנו לדלפק")
+        return self.create({**body, "station": "טלפון"}, secret=secrets.token_urlsafe(12))
 
     def receive(self, order, n, stream, length):
         if order["status"] != "uploading":
@@ -311,7 +333,8 @@ class Shop:
                              "printer": text(p.get("printer"), 200), "paper": text(p.get("paper"), 100)})
         new = {"shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
                "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
-               "products": products}
+               "phone_enabled": bool(body.get("phone_enabled")), "wifi_name": text(body.get("wifi_name"), 32),
+               "wifi_password": text(body.get("wifi_password"), 63), "products": products}
         with self.lock:
             self.settings.update(new)
             self.save_settings()
@@ -328,6 +351,18 @@ def lan_ip():
         s.close()
 
 
+def phone_info(settings, address):
+    """What a screen needs to invite customers to order from their phone, or None when switched off."""
+    if not settings["phone_enabled"]:
+        return None
+    url, wifi = f"http://{address}/p/{settings['phone_key']}", None
+    if settings["wifi_name"]:
+        password = settings["wifi_password"]
+        wifi = {"name": settings["wifi_name"], "password": password, "qr": segno.helpers.make_wifi(
+            settings["wifi_name"], password or None, "WPA" if password else None).svg_data_uri(scale=6, border=3, light="#fff")}
+    return {"url": url, "qr": segno.make(url, micro=False).svg_data_uri(scale=6, border=3, light="#fff"), "wifi": wifi}
+
+
 class MainHandler(Handler):
     shop = None
     thumbs = threading.Semaphore(4)
@@ -339,27 +374,50 @@ class MainHandler(Handler):
                 time.sleep(0.5)
                 raise HttpError(401, "קוד החיבור שגוי")
             return self.station(method, path[len("/api/station/"):])
+        if path.startswith(("/p/", "/api/phone/")):
+            page = path.startswith("/p/")
+            given = path[3:] if page else self.headers.get("X-Key") or ""
+            if not self.shop.settings["phone_enabled"] or not hmac.compare_digest(
+                    given.encode(), self.shop.settings["phone_key"].encode()):
+                time.sleep(0.5)
+                raise HttpError(403, "הקוד אינו בתוקף, סרקו שוב את הקוד שבחנות")
+            return self.send_page("phone.html") if page and method == "GET" else self.station(
+                method, path[len("/api/phone/"):], phone=True)
         self.require_local()
         self.admin(method, path, query)
 
-    def station(self, method, path):
+    def upload_order(self, oid, phone):
+        order = self.shop.get(oid)
+        # Order ids are guessable, so a phone may only touch the order it opened itself.
+        if phone and not hmac.compare_digest((self.headers.get("X-Order") or "").encode(),
+                                             order.get("secret", "").encode() or b"-"):
+            raise HttpError(404, "ההזמנה לא נמצאה")
+        return order
+
+    def station(self, method, path, phone=False):
         shop = self.shop
         if method == "GET" and path == "config":
             s = shop.settings
             keep = ("id", "name", "kind", "price", "w_mm", "h_mm")
             return self.send_json({"shop": s["shop"], "currency": s["currency"],
+                                   # the address this station really reached us on, so phones can too
+                                   **({} if phone else {"phone": phone_info(
+                                       s, f"{self.connection.getsockname()[0]}:{self.server.server_port}")}),
                                    "products": [{k: p[k] for k in keep} for p in s["products"]]})
         if method == "POST" and path == "orders":
+            if phone:
+                o = shop.create_from_phone(self.json_body())
+                return self.send_json({"id": o["id"], "secret": o["secret"]})
             return self.send_json({"id": shop.create(self.json_body())["id"]})
         m = re.fullmatch(r"orders/([\d-]+)/files/(\d+)", path)
         if method == "PUT" and m:
-            digest = shop.receive(shop.get(m[1]), int(m[2]), self.rfile, self.length())
+            digest = shop.receive(self.upload_order(m[1], phone), int(m[2]), self.rfile, self.length())
             self.body_read = True
             return self.send_json({"sha256": digest})
         m = re.fullmatch(r"orders/([\d-]+)/commit", path)
         if method == "POST" and m:
             self.json_body()
-            o = shop.commit(shop.get(m[1]))
+            o = shop.commit(self.upload_order(m[1], phone))
             return self.send_json({"number": o["number"], "total": o["total"]})
         raise HttpError(404, "לא נמצא")
 
@@ -368,12 +426,15 @@ class MainHandler(Handler):
         if method == "GET":
             if path == "/":
                 return self.send_page("main.html")
+            if path == "/poster":
+                return self.send_page("poster.html")
             if path == "/api/orders":
                 with shop.lock:
                     return self.send_json([o for o in sorted(shop.live.values(), key=lambda o: o["id"], reverse=True)
                                            if o["status"] != "uploading"][:500])
             if path == "/api/settings":
                 return self.send_json({**shop.settings, "address": f"{lan_ip()}:{self.server.server_port}",
+                                       "phone": phone_info(shop.settings, f"{lan_ip()}:{self.server.server_port}"),
                                        "computer": socket.gethostname(), "printers": printing.printers(),
                                        "office": bool(media.find_soffice())})
             if path == "/api/papers":

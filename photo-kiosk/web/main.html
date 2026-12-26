@@ -30,6 +30,9 @@ table{border-collapse:collapse}th{text-align:right;font-weight:600;padding:4px}t
 <main id="board"><div id="list"></div><div id="detail"></div></main>
 <main id="settings" hidden>
  <section><h2>חיבור עמדה</h2><p>במסך הראשון של כל עמדה מקלידים:</p><div class="row"><span>כתובת</span><span class="conn" id="addr"></span><span style="margin-inline-start:30px">קוד חיבור</span><span class="conn" id="key"></span></div></section>
+ <section><h2>הזמנות מהטלפון</h2><p><label><input type="checkbox" id="phone_enabled" style="min-height:0"> להציג בעמדות קוד סריקה להזמנה מהטלפון</label></p>
+  <div class="row"><label>שם רשת ה־Wi-Fi <input id="wifi_name" dir="ltr"></label><label>סיסמת ה־Wi-Fi <input id="wifi_password" dir="ltr" autocomplete="off"></label><button id="poster">שלט להדפסה</button></div>
+  <p>הטלפון חייב להיות מחובר לרשת של המחשב הראשי. אם ממלאים שם רשת, הסיסמה תוצג לכל הלקוחות על המסך ובשלט.</p></section>
  <section><h2>כללי</h2><div class="row"><label>שם החנות <input id="shop"></label><label>מטבע <input id="currency" size="3"></label>
   <label>מחיקת הזמנות שנמסרו אחרי <input id="keep_days" type="number" min="0" style="width:80px"> ימים (0 = לא למחוק)</label></div>
   <p><label><input type="checkbox" id="auto_print" style="min-height:0"> הדפסה אוטומטית ברגע שהזמנה מגיעה, בלי אישור</label></p><p id="office" class="error"></p></section>
@@ -78,7 +81,7 @@ function draw(){
 document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;cur=null;settings(false);poll()});
 $('big').onclick=()=>$('big').hidden=true;
 function settings(on){$('settings').hidden=!on;$('board').hidden=on}
-$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;for(const k of ['shop','currency','keep_days'])$(k).value=C[k];$('auto_print').checked=C.auto_print;
+$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;$('phone_enabled').checked=C.phone_enabled;for(const k of ['shop','currency','keep_days','wifi_name','wifi_password'])$(k).value=C[k];$('auto_print').checked=C.auto_print;
   $('office').textContent=C.office?'':'LibreOffice לא מותקן, ולכן קובצי Word/Excel יגיעו אבל לא יודפסו אוטומטית.';$('saved').textContent='';$('prods').replaceChildren(...C.products.map(prodRow));settings(true)};
 function prodRow(p){
   const inp=(k,props)=>{const e=el('input',{value:p[k]??'',...props});e.oninput=()=>p[k]=e.type==='number'?e.value:e.value;return el('td',{},e)};
@@ -90,7 +93,8 @@ function prodRow(p){
   const tr=el('tr',{},inp('name',{className:'w',dir:'auto'}),el('td',{},pick('kind',[['photo','תמונה'],['doc','מסמך']])),inp('w_mm',{type:'number'}),inp('h_mm',{type:'number'}),inp('price',{type:'number',step:'0.1',min:0}),el('td',{},gray),el('td',{},printer),paper,
    el('td',{},el('button',{textContent:'הסרה',onclick:()=>{C.products.splice(C.products.indexOf(p),1);tr.remove()}})));return tr}
 $('addP').onclick=()=>{const p={name:'',kind:'photo',w_mm:102,h_mm:152,price:0,printer:'',paper:'',gray:false};C.products.push(p);$('prods').append(prodRow(p))};
-$('save').onclick=async()=>{try{await api('/api/settings',{shop:$('shop').value,currency:$('currency').value,keep_days:$('keep_days').value,auto_print:$('auto_print').checked,products:C.products});$('saved').className='printed';$('saved').textContent='נשמר'}catch(e){$('saved').className='error';$('saved').textContent=e.message}};
+$('save').onclick=async()=>{try{await api('/api/settings',{shop:$('shop').value,currency:$('currency').value,keep_days:$('keep_days').value,auto_print:$('auto_print').checked,phone_enabled:$('phone_enabled').checked,wifi_name:$('wifi_name').value,wifi_password:$('wifi_password').value,products:C.products});$('saved').className='printed';$('saved').textContent='נשמר'}catch(e){$('saved').className='error';$('saved').textContent=e.message}};
+$('poster').onclick=()=>open('/poster');
 $('closeS').onclick=()=>{settings(false);poll()};
 (async function loop(){await poll().catch(()=>{});setTimeout(loop,2000)})();
 </script></body></html>
