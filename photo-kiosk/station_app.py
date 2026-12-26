@@ -14,7 +14,7 @@ from pathlib import Path
 import media
 from web_common import ROOT, Handler, HttpError, Server, log, open_url, read_json, setup_logging, write_json
 
-PORT = 8090
+PORT = 8378
 MAX_FILES = 30000
 SKIP_DIRS = {"system volume information", "$recycle.bin", "lost.dir", "found.000", "android"}
 
@@ -86,7 +86,7 @@ def scan(root, add, cancelled):
 class Remote:
     def __init__(self, address, key):
         host, _, port = address.partition(":")
-        self.host, self.port, self.key = host, int(port or 8080), key
+        self.host, self.port, self.key = host, int(port or 8377), key
 
     def call(self, method, path, body=None, length=None, timeout=60):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
