@@ -1,0 +1,451 @@
+"""Main shop computer: receives orders from the stations and prints them."""
+import argparse
+import hashlib
+import hmac
+import os
+import queue
+import re
+import secrets
+import shutil
+import socket
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import media
+import printing
+from web_common import (ROOT, Handler, HttpError, Server, log, open_url, read_json, setup_logging, write_json)
+
+PORT = 8080
+ORDER_RE = re.compile(r"\d{8}-\d{3,}")
+
+
+def product(pid, name, kind, w, h, **extra):
+    return {"id": pid, "name": name, "kind": kind, "w_mm": w, "h_mm": h, "price": 0,
+            "printer": "", "paper": "", "gray": False, **extra}
+
+
+DEFAULTS = {
+    "shop": "פוטו", "currency": "₪", "auto_print": False, "keep_days": 30,
+    "products": [
+        product("10x15", "10×15", "photo", 102, 152), product("13x18", "13×18", "photo", 127, 178),
+        product("15x20", "15×20", "photo", 152, 203), product("20x30", "20×30", "photo", 203, 305),
+        product("a4photo", "A4 תמונה", "photo", 210, 297),
+        product("a4bw", "A4 שחור־לבן", "doc", 210, 297, gray=True),
+        product("a4color", "A4 צבע", "doc", 210, 297), product("a3color", "A3 צבע", "doc", 297, 420),
+    ],
+}
+
+
+def text(value, limit):
+    return re.sub(r"[\x00-\x1f]", " ", str(value or "")).strip()[:limit]
+
+
+def safe_name(name):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(". ")[-100:]
+    return name or "file"
+
+
+def number(value, low, high, integer=False):
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        n = float("nan")
+    if not low <= n <= high or (integer and n != int(n)):
+        raise HttpError(400, "ערך מספרי לא תקין")
+    return int(n) if integer or n == int(n) else round(n, 2)
+
+
+class Shop:
+    def __init__(self, data):
+        self.data, self.orders = Path(data), Path(data, "orders")
+        self.orders.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.jobs = queue.Queue()
+        self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
+        if not self.settings.get("key"):
+            self.settings["key"] = secrets.token_hex(4).upper()
+        self.save_settings()
+        self.live = {}
+        for d in sorted(self.orders.iterdir()):
+            if ORDER_RE.fullmatch(d.name):
+                try:
+                    order = read_json(d / "order.json", None)
+                except ValueError:
+                    log.error("unreadable order %s", d.name)
+                    continue
+                if order:
+                    self.live[d.name] = order
+                    for line in order["lines"]:  # was interrupted: let the operator decide
+                        if line["state"] in ("queued", "printing"):
+                            line["state"], line["error"] = "error", "ההדפסה הופסקה באמצע, בדקו מה כבר יצא"
+        threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.cleaner, daemon=True).start()
+        for o in self.live.values():
+            if o["status"] != "uploading" and any(f["pages"] is None and not f["error"] for f in o["files"]):
+                self.jobs.put(("prepare", o["id"], None))
+
+    # --- storage
+    def save_settings(self):
+        write_json(self.data / "settings.json", self.settings)
+
+    def save(self, order):
+        write_json(self.orders / order["id"] / "order.json", order)
+
+    def get(self, oid):
+        order = self.live.get(oid)
+        if not order:
+            raise HttpError(404, "ההזמנה לא נמצאה")
+        return order
+
+    def file_path(self, order, n):
+        return self.orders / order["id"] / "files" / order["files"][n]["stored"]
+
+    def printable(self, order, n):
+        """Path that can be rendered (Office files become PDF)."""
+        p = self.file_path(order, n)
+        if media.ext(p.name) in media.OFFICE:
+            return media.office_to_pdf(p, self.orders / order["id"] / "converted" / f"{n}.pdf")
+        return p
+
+    def product(self, pid):
+        return next((p for p in self.settings["products"] if p["id"] == pid), None)
+
+    # --- receiving
+    def create(self, body):
+        files, lines = body.get("files"), body.get("lines")
+        if not isinstance(files, list) or not isinstance(lines, list) or not files or not lines \
+                or len(files) > 5000 or len(lines) > 20000:
+            raise HttpError(400, "הזמנה ריקה או גדולה מדי")
+        order = {"station": text(body.get("station"), 40), "name": text(body.get("name"), 60),
+                 "phone": text(body.get("phone"), 30), "fill": bool(body.get("fill", True)),
+                 "status": "uploading", "total": None, "files": [], "lines": [],
+                 "created": datetime.now().isoformat(timespec="seconds")}
+        for n, f in enumerate(files):
+            name = text(f.get("name"), 200) if isinstance(f, dict) else ""
+            kind = media.kind(name)
+            if not kind:
+                raise HttpError(400, f"סוג קובץ לא נתמך: {name}")
+            order["files"].append({"name": name, "kind": kind, "stored": f"{n + 1:04d}_{safe_name(name)}",
+                                   "size": number(f.get("size"), 0, 2**40, True), "received": False,
+                                   "pages": 1 if kind == "photo" else None, "error": ""})
+        for ln in lines:
+            if not isinstance(ln, dict):
+                raise HttpError(400, "בקשה לא תקינה")
+            n = number(ln.get("file"), 0, len(files) - 1, True)
+            p = self.product(ln.get("product"))
+            kind = order["files"][n]["kind"]
+            if kind != "other" and (not p or p["kind"] != kind):
+                raise HttpError(400, "גודל ההדפסה כבר לא קיים, בחרו שוב")
+            order["lines"].append({"file": n, "product": p["id"] if kind != "other" else None,
+                                   "product_name": p["name"] if kind != "other" else "לטיפול בדלפק",
+                                   "price": p["price"] if kind != "other" else None,
+                                   "copies": number(ln.get("copies"), 1, 999, True),
+                                   "state": "manual" if kind == "other" else "pending", "error": ""})
+        with self.lock:
+            day = datetime.now().strftime("%Y%m%d")
+            used = [int(d.name.split("-")[1]) for d in self.orders.iterdir()
+                    if ORDER_RE.fullmatch(d.name) and d.name.startswith(day)]
+            order["number"] = max(used, default=0) + 1
+            order["id"] = f"{day}-{order['number']:03d}"
+            (self.orders / order["id"] / "files").mkdir(parents=True)
+            self.save(order)
+            self.live[order["id"]] = order
+        return order
+
+    def receive(self, order, n, stream, length):
+        if order["status"] != "uploading":
+            raise HttpError(409, "ההזמנה כבר נשלחה")
+        if not 0 <= n < len(order["files"]):
+            raise HttpError(404, "קובץ לא קיים")
+        f = order["files"][n]
+        if length != f["size"]:
+            raise HttpError(400, "גודל הקובץ לא תואם")
+        dest = self.file_path(order, n)
+        part = dest.with_name(dest.name + ".part")
+        digest, left = hashlib.sha256(), length
+        with open(part, "wb") as out:
+            while left:
+                chunk = stream.read(min(left, 1 << 20))
+                if not chunk:
+                    raise ConnectionError("upload cut")
+                out.write(chunk)
+                digest.update(chunk)
+                left -= len(chunk)
+        os.replace(part, dest)
+        f["received"] = True
+        return digest.hexdigest()
+
+    def commit(self, order):
+        with self.lock:
+            if order["status"] == "uploading":
+                if not all(f["received"] for f in order["files"]):
+                    raise HttpError(409, "לא כל הקבצים הגיעו")
+                order["status"] = "new"
+                self.price(order)
+                self.save(order)
+                self.jobs.put(("prepare", order["id"], None))
+                log.info("order %s received from %s", order["id"], order["station"])
+        return order
+
+    @staticmethod
+    def price(order):
+        """None while something can only be priced at the counter."""
+        total = 0
+        for ln in order["lines"]:
+            pages = order["files"][ln["file"]]["pages"]
+            if not ln["price"] or pages is None:
+                order["total"] = None
+                return
+            total += ln["price"] * pages * ln["copies"]
+        order["total"] = round(total, 2)
+
+    # --- printing
+    def enqueue(self, order, wanted=None):
+        with self.lock:
+            if order["status"] == "uploading":
+                raise HttpError(409, "ההזמנה עוד לא התקבלה")
+            count = 0
+            for i, ln in enumerate(order["lines"]):
+                chosen = i in wanted if wanted is not None else ln["state"] in ("pending", "error")
+                if chosen and ln["state"] not in ("manual", "queued", "printing"):
+                    ln["state"], ln["error"] = "queued", ""
+                    self.jobs.put(("print", order["id"], i))
+                    count += 1
+            self.save(order)
+        return count
+
+    def worker(self):
+        while True:
+            job, oid, i = self.jobs.get()
+            order = self.live.get(oid)
+            if not order:
+                continue
+            try:
+                self.prepare(order) if job == "prepare" else self.print_line(order, order["lines"][i])
+            except Exception:
+                log.exception("job failed: %s %s", job, oid)
+
+    def prepare(self, order):
+        for n, f in enumerate(order["files"]):
+            if f["kind"] == "doc" and f["pages"] is None:
+                try:
+                    f["pages"], f["error"] = media.pdf_page_count(self.printable(order, n)), ""
+                except media.MediaError as e:
+                    f["error"] = str(e)
+        with self.lock:
+            if order["id"] not in self.live:
+                return
+            self.price(order)
+            self.save(order)
+        if self.settings["auto_print"] and all(ln["state"] in ("pending", "manual") for ln in order["lines"]):
+            self.enqueue(order)
+
+    def print_line(self, order, ln):
+        ln["state"] = "printing"
+        n = ln["file"]
+        try:
+            p = self.product(ln["product"])
+            if not p:
+                raise media.MediaError("גודל ההדפסה נמחק מההגדרות")
+            path = self.printable(order, n)
+            if order["files"][n]["kind"] == "doc":
+                dpi = min(printing.MAX_DPI, 300)
+                px = int(max(p["w_mm"], p["h_mm"]) / 25.4 * dpi)
+                pages = [lambda i=i: media.pdf_page(path, i, px) for i in range(media.pdf_page_count(path))]
+                fill = False
+            else:
+                pages, fill = [lambda: media.open_photo(path)], order["fill"]
+            printing.print_pages(pages, p, ln["copies"], fill,
+                                 f"הזמנה {order['number']} - {order['files'][n]['name']}", self.data / "print_output")
+            ln["state"], ln["error"] = "printed", ""
+        except Exception as e:
+            if not isinstance(e, media.MediaError):
+                log.exception("print failed")
+            ln["state"], ln["error"] = "error", str(e) if isinstance(e, media.MediaError) else f"שגיאה: {e}"
+        with self.lock:
+            if order["id"] not in self.live:
+                return
+            if order["status"] == "new" and all(x["state"] in ("printed", "manual") for x in order["lines"]):
+                order["status"] = "printed"
+            self.save(order)
+
+    # --- housekeeping
+    def delete(self, order):
+        with self.lock:
+            if any(ln["state"] in ("queued", "printing") for ln in order["lines"]):
+                raise HttpError(409, "ההזמנה בהדפסה כרגע")
+            self.live.pop(order["id"], None)
+            shutil.rmtree(self.orders / order["id"], ignore_errors=True)
+
+    def cleaner(self):
+        while True:
+            now = datetime.now()
+            for o in list(self.live.values()):
+                age = (now - datetime.fromisoformat(o["created"])).total_seconds() / 86400
+                expired = o["status"] == "done" and self.settings["keep_days"] and age > self.settings["keep_days"]
+                if expired or (o["status"] == "uploading" and age > 1):
+                    try:
+                        self.delete(o)
+                    except HttpError:
+                        pass
+            time.sleep(3600)
+
+    def update_settings(self, body):
+        items, seen = body.get("products"), set()
+        if not isinstance(items, list) or not items:
+            raise HttpError(400, "חייב להיות לפחות גודל הדפסה אחד")
+        products = []
+        for p in items:
+            if not isinstance(p, dict) or p.get("kind") not in ("photo", "doc") or not text(p.get("name"), 40):
+                raise HttpError(400, "לכל גודל צריך שם וסוג")
+            pid = re.sub(r"[^\w-]", "", str(p.get("id") or ""))[:40] or secrets.token_hex(4)
+            if pid in seen:
+                raise HttpError(400, "גודל כפול")
+            seen.add(pid)
+            products.append({"id": pid, "name": text(p["name"], 40), "kind": p["kind"],
+                             "w_mm": number(p.get("w_mm"), 20, 2000), "h_mm": number(p.get("h_mm"), 20, 2000),
+                             "price": number(p.get("price") or 0, 0, 100000), "gray": bool(p.get("gray")),
+                             "printer": text(p.get("printer"), 200), "paper": text(p.get("paper"), 100)})
+        new = {"shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
+               "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
+               "products": products}
+        with self.lock:
+            self.settings.update(new)
+            self.save_settings()
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.168.255.255", 9))  # no packet is sent; only picks the network card
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+class MainHandler(Handler):
+    shop = None
+    thumbs = threading.Semaphore(4)
+
+    def route(self, method, path, query):
+        if path.startswith("/api/station/"):
+            given = self.headers.get("X-Key") or ""
+            if not hmac.compare_digest(given.encode(), self.shop.settings["key"].encode()):
+                time.sleep(0.5)
+                raise HttpError(401, "קוד החיבור שגוי")
+            return self.station(method, path[len("/api/station/"):])
+        self.require_local()
+        self.admin(method, path, query)
+
+    def station(self, method, path):
+        shop = self.shop
+        if method == "GET" and path == "config":
+            s = shop.settings
+            keep = ("id", "name", "kind", "price", "w_mm", "h_mm")
+            return self.send_json({"shop": s["shop"], "currency": s["currency"],
+                                   "products": [{k: p[k] for k in keep} for p in s["products"]]})
+        if method == "POST" and path == "orders":
+            return self.send_json({"id": shop.create(self.json_body())["id"]})
+        m = re.fullmatch(r"orders/([\d-]+)/files/(\d+)", path)
+        if method == "PUT" and m:
+            digest = shop.receive(shop.get(m[1]), int(m[2]), self.rfile, self.length())
+            self.body_read = True
+            return self.send_json({"sha256": digest})
+        m = re.fullmatch(r"orders/([\d-]+)/commit", path)
+        if method == "POST" and m:
+            self.json_body()
+            o = shop.commit(shop.get(m[1]))
+            return self.send_json({"number": o["number"], "total": o["total"]})
+        raise HttpError(404, "לא נמצא")
+
+    def admin(self, method, path, query):
+        shop = self.shop
+        if method == "GET":
+            if path == "/":
+                return self.send_page("main.html")
+            if path == "/api/orders":
+                with shop.lock:
+                    return self.send_json([o for o in sorted(shop.live.values(), key=lambda o: o["id"], reverse=True)
+                                           if o["status"] != "uploading"][:500])
+            if path == "/api/settings":
+                return self.send_json({**shop.settings, "address": f"{lan_ip()}:{self.server.server_port}",
+                                       "computer": socket.gethostname(), "printers": printing.printers(),
+                                       "office": bool(media.find_soffice())})
+            if path == "/api/papers":
+                if query.get("printer") not in printing.printers():
+                    return self.send_json([])
+                return self.send_json(printing.papers(query["printer"]))
+            m = re.fullmatch(r"/api/orders/([\d-]+)/thumb/(\d+)", path)
+            if m:
+                order, n = shop.get(m[1]), int(m[2])
+                if n >= len(order["files"]) or order["files"][n]["kind"] == "other":
+                    raise HttpError(404, "אין תצוגה")
+                size = 1400 if query.get("big") else 260
+                cache = shop.orders / order["id"] / "thumbs" / f"{n}_{size}.jpg"
+                if not cache.exists():
+                    with self.thumbs:
+                        try:
+                            data = media.thumbnail(shop.printable(order, n), size)
+                        except media.MediaError as e:
+                            raise HttpError(422, str(e)) from e
+                    cache.parent.mkdir(exist_ok=True)
+                    cache.write_bytes(data)
+                return self.send_bytes(cache.read_bytes(), "image/jpeg", cache=True)
+        if method == "POST":
+            body = self.json_body()
+            if path == "/api/settings":
+                shop.update_settings(body)
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/api/orders/([\d-]+)/(print|status|delete|folder)", path)
+            if m:
+                order = shop.get(m[1])
+                if m[2] == "print":
+                    lines = body.get("lines")
+                    wanted = {i for i in lines if isinstance(i, int)} if isinstance(lines, list) else None
+                    return self.send_json({"queued": shop.enqueue(order, wanted)})
+                if m[2] == "status":
+                    if body.get("status") not in ("new", "printed", "done"):
+                        raise HttpError(400, "מצב לא תקין")
+                    with shop.lock:
+                        order["status"] = body["status"]
+                        shop.save(order)
+                elif m[2] == "delete":
+                    shop.delete(order)
+                elif hasattr(os, "startfile"):  # opens the folder only, never a customer's file
+                    os.startfile(shop.orders / order["id"] / "files")
+                return self.send_json({"ok": True})
+        raise HttpError(404, "לא נמצא")
+
+
+def make_server(data, port=PORT, host="0.0.0.0"):
+    handler = type("BoundMain", (MainHandler,), {"shop": Shop(data)})
+    return Server((host, port), handler)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default=ROOT / "data")
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    setup_logging(Path(a.data) / "main.log")
+    url = f"http://127.0.0.1:{a.port}/"
+    with socket.socket() as probe:  # already running: just show the window
+        running = probe.connect_ex(("127.0.0.1", a.port)) == 0
+    if running:
+        open_url(url)
+        sys.exit(0)
+    server = make_server(a.data, a.port)
+    log.info("main computer ready: %s", url)
+    if not a.no_browser:
+        open_url(url)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+name: photo-kiosk tests
+on:
+  push:
+    paths: ["photo-kiosk/**", ".github/workflows/photo-kiosk.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: photo-kiosk
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - run: call _python.bat
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File _shortcut.ps1 -Name "Photo Station" -Script station_app.py
+      - run: .venv\Scripts\python.exe tests\test_flow.py -v

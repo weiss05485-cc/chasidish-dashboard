@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הזמנות הדפסה</title>
+<style>
+:root{--ink:#16232e;--soft:#5b6b78;--line:#d6dee4;--bg:#f2f5f7;--card:#fff;--act:#0b6e63;--act-soft:#dff1ee;--warn:#a3341f}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.45 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg);height:100vh;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);background:#fff;border-radius:7px;padding:7px 12px;min-height:36px}
+button{cursor:pointer}button:disabled{opacity:.45}.go{background:var(--act);border-color:var(--act);color:#fff;font-weight:600}.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+:focus-visible{outline:2px solid #f0a92b;outline-offset:1px}
+header{display:flex;gap:8px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line)}h1{font-size:18px;margin:0 0 0 14px}.grow{flex:1}
+#board{flex:1;min-height:0;display:grid;grid-template-columns:320px 1fr}
+#list{overflow-y:auto;border-inline-end:1px solid var(--line);background:#fff}
+.o{display:grid;grid-template-columns:52px 1fr;width:100%;text-align:right;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 14px;gap:0 8px}
+.o b{font-size:24px;grid-row:span 2;font-variant-numeric:tabular-nums}.o small{color:var(--soft)}.o.cur{background:var(--act-soft)}.o .bad{color:var(--warn);font-weight:600}
+#detail{overflow-y:auto;padding:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}h2{margin:0;font-size:24px}.meta{color:var(--soft);margin:4px 0 14px}
+#lines{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:16px}
+.l{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}.l .p{height:150px;background:#e6ebef;display:grid;place-items:center;color:var(--soft);font-size:22px}.l img{width:100%;height:150px;object-fit:contain;cursor:zoom-in}
+.l div.t{padding:8px 10px}.l .n{direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:13px}
+.st{font-weight:600}.printed{color:var(--act)}.error{color:var(--warn)}
+#settings{flex:1;overflow:auto;padding:18px}#settings section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}#settings h2{font-size:18px;margin-bottom:10px}
+.conn{font-size:22px;font-weight:600;direction:ltr;unicode-bidi:isolate;user-select:all}
+table{border-collapse:collapse}th{text-align:right;font-weight:600;padding:4px}td{padding:3px 4px}td input{width:80px}td input.w{width:130px}td select{max-width:210px}
+#big{position:fixed;inset:0;background:rgba(12,20,27,.9);display:grid;place-items:center}#big img{max-width:94vw;max-height:94vh}
+#msg{color:var(--warn);font-weight:600}.empty{padding:40px;text-align:center;color:var(--soft)}
+</style></head><body>
+<header><h1>הזמנות הדפסה</h1><button data-f="new">חדשות</button><button data-f="printed">הודפסו</button><button data-f="done">נמסרו</button>
+<div class="grow"></div><span id="msg" role="alert"></span><button id="sound">הפעלת צליל להזמנה חדשה</button><button id="toSettings">הגדרות</button></header>
+<main id="board"><div id="list"></div><div id="detail"></div></main>
+<main id="settings" hidden>
+ <section><h2>חיבור עמדה</h2><p>במסך הראשון של כל עמדה מקלידים:</p><div class="row"><span>כתובת</span><span class="conn" id="addr"></span><span style="margin-inline-start:30px">קוד חיבור</span><span class="conn" id="key"></span></div></section>
+ <section><h2>כללי</h2><div class="row"><label>שם החנות <input id="shop"></label><label>מטבע <input id="currency" size="3"></label>
+  <label>מחיקת הזמנות שנמסרו אחרי <input id="keep_days" type="number" min="0" style="width:80px"> ימים (0 = לא למחוק)</label></div>
+  <p><label><input type="checkbox" id="auto_print" style="min-height:0"> הדפסה אוטומטית ברגע שהזמנה מגיעה, בלי אישור</label></p><p id="office" class="error"></p></section>
+ <section><h2>גדלים, מדפסות ומחירים</h2><p>מחיר 0 = המחיר לא מוצג ללקוח. במסמכים המחיר הוא לעמוד.</p>
+  <div style="overflow-x:auto"><table><thead><tr><th>שם<th>סוג<th>רוחב מ״מ<th>גובה מ״מ<th>מחיר<th>ש/ל<th>מדפסת<th>נייר<th></tr></thead><tbody id="prods"></tbody></table></div>
+  <p><button id="addP">הוספת גודל</button></p></section>
+ <div class="row"><button class="go" id="save">שמירה</button><button id="closeS">חזרה להזמנות</button><span id="saved"></span></div>
+</main>
+<div id="big" hidden><img alt=""></div>
+<script>
+const $=id=>document.getElementById(id),ST={pending:'ממתין',queued:'בתור',printing:'מודפס כעת',printed:'הודפס',error:'שגיאה',manual:'לטיפול ידני'};
+let orders=[],filter='new',cur=null,known=null,audio=null,sig='',C=null,paperCache={};
+const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069'); // keep 10×15 from flipping in Hebrew text
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'X-App':'1','Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw new Error(d.error||'שגיאה');return d}
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const act=f=>async()=>{try{$('msg').textContent='';await f();await poll()}catch(e){$('msg').textContent=e.message}};
+function beep(){if(!audio)return;[0,.22].forEach(t=>{const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=t?1050:800;g.gain.value=.25;o.connect(g).connect(audio.destination);o.start(audio.currentTime+t);o.stop(audio.currentTime+t+.18)})}
+$('sound').onclick=()=>{audio=new AudioContext();$('sound').hidden=true;beep()};
+async function poll(){
+  try{orders=await api('/api/orders');if($('msg').dataset.net){$('msg').textContent='';delete $('msg').dataset.net}}catch{$('msg').textContent='התוכנה במחשב הראשי נסגרה';$('msg').dataset.net=1;return}
+  const ids=new Set(orders.map(o=>o.id));if(known&&orders.some(o=>!known.has(o.id)))beep();known=ids;
+  const n=orders.filter(o=>o.status==='new').length;document.title=(n?`(${n}) `:'')+'הזמנות הדפסה';
+  const s=JSON.stringify([orders,filter,cur]);if(s!==sig){sig=s;draw()}}
+function draw(){
+  document.querySelectorAll('[data-f]').forEach(b=>{b.classList.toggle('on',b.dataset.f===filter);b.textContent={new:'חדשות',printed:'הודפסו',done:'נמסרו'}[b.dataset.f]+` (${orders.filter(o=>o.status===b.dataset.f).length})`});
+  const shown=orders.filter(o=>o.status===filter);
+  $('list').replaceChildren(...shown.map(o=>el('button',{className:'o'+(o.id===cur?' cur':''),onclick:()=>{cur=o.id;poll()}},el('b',{textContent:o.number}),el('span',{textContent:o.name||o.phone||'ללא שם'}),
+    el('small',{textContent:`${o.station} · ${new Date(o.created).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})}`,}),...(o.lines.some(l=>l.state==='error')?[el('span'),el('span',{className:'bad',textContent:'יש שגיאת הדפסה'})]:[]))));
+  if(!shown.length)$('list').append(el('div',{className:'empty',textContent:'אין הזמנות ברשימה הזאת'}));
+  const o=orders.find(x=>x.id===cur);if(!o){$('detail').replaceChildren(el('div',{className:'empty',textContent:'בחרו הזמנה מהרשימה'}));return}
+  const top=$('detail').scrollTop,left=o.lines.filter(l=>['pending','error'].includes(l.state)).length;
+  const by={};o.lines.forEach(l=>{const c=l.copies*(o.files[l.file].pages||1);by[l.product_name]=(by[l.product_name]||0)+c});
+  const status=(s,t)=>el('button',{textContent:t,onclick:act(()=>api(`/api/orders/${o.id}/status`,{status:s}))});
+  const post=a=>api(`/api/orders/${o.id}/${a}`,{});
+  $('detail').replaceChildren(el('h2',{textContent:`הזמנה ${o.number} · ${o.name||''} ${o.phone||''}`}),
+   el('div',{className:'meta',textContent:Object.entries(by).map(([k,v])=>`${dims(k)}: ${v}`).join(' · ')+(o.total!=null?` · לתשלום ${o.total}`:'')+(o.fill?' · מילוי נייר':' · שוליים לבנים')}),
+   el('div',{className:'row'},el('button',{className:'go',textContent:left?`הדפסת ${left} פריטים`:'הכול נשלח להדפסה',disabled:!left,onclick:act(()=>post('print'))}),
+     o.status!=='done'?status('done','נמסר ללקוח'):status('printed','החזרה להודפסו'),el('button',{textContent:'פתיחת התיקייה',onclick:act(()=>post('folder'))}),
+     el('button',{textContent:'מחיקה',onclick:act(async()=>{if(confirm(`למחוק את הזמנה ${o.number} וכל הקבצים שלה?`)){await post('delete');cur=null}})})),
+   el('div',{id:'lines'},...o.lines.map((l,i)=>{const f=o.files[l.file],pic=el('div',{className:'p'}),ext=f.name.split('.').pop().toUpperCase();
+     if(f.kind!=='other'){const im=el('img',{loading:'lazy',alt:f.name,src:`/api/orders/${o.id}/thumb/${l.file}`,onclick:()=>{$('big').firstChild.src=`/api/orders/${o.id}/thumb/${l.file}?big=1`;$('big').hidden=false}});im.onerror=()=>pic.replaceChildren(ext);pic.append(im)}else pic.append(ext);
+     return el('div',{className:'l'},pic,el('div',{className:'t'},el('div',{className:'n',textContent:f.name}),el('div',{textContent:`${dims(l.product_name)} × ${l.copies}`+(f.kind==='doc'&&f.pages?` (${f.pages} עמ׳)`:'')}),
+       el('div',{className:'st '+l.state,textContent:ST[l.state]+(l.error||f.error?': '+(l.error||f.error):'')}),
+       ...(l.state==='manual'?[]:[el('button',{textContent:l.state==='printed'?'הדפסה חוזרת':'הדפסה',disabled:['queued','printing'].includes(l.state),onclick:act(async()=>{if(l.state!=='printed'||confirm('הפריט כבר הודפס. להדפיס שוב?'))await api(`/api/orders/${o.id}/print`,{lines:[i]})})})])))})));
+  $('detail').scrollTop=top}
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;cur=null;settings(false);poll()});
+$('big').onclick=()=>$('big').hidden=true;
+function settings(on){$('settings').hidden=!on;$('board').hidden=on}
+$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;for(const k of ['shop','currency','keep_days'])$(k).value=C[k];$('auto_print').checked=C.auto_print;
+  $('office').textContent=C.office?'':'LibreOffice לא מותקן, ולכן קובצי Word/Excel יגיעו אבל לא יודפסו אוטומטית.';$('saved').textContent='';$('prods').replaceChildren(...C.products.map(prodRow));settings(true)};
+function prodRow(p){
+  const inp=(k,props)=>{const e=el('input',{value:p[k]??'',...props});e.oninput=()=>p[k]=e.type==='number'?e.value:e.value;return el('td',{},e)};
+  const pick=(k,opts)=>{const s=el('select');if(p[k]&&!opts.some(o=>o[0]===p[k]))opts=[...opts,[p[k],p[k]+' (לא נמצא)']];opts.forEach(([v,t])=>s.append(new Option(t,v,false,v===p[k])));s.onchange=()=>p[k]=s.value;return s};
+  const gray=el('input',{type:'checkbox',checked:p.gray,style:'width:auto;min-height:0'});gray.onchange=()=>p.gray=gray.checked;
+  const paper=el('td'),printer=pick('printer',[['','ברירת המחדל'],...C.printers.map(x=>[x,x])]);
+  const loadPapers=async()=>{let l=[];if(p.printer){l=paperCache[p.printer]??=await api('/api/papers?printer='+encodeURIComponent(p.printer)).catch(()=>[])}paper.replaceChildren(pick('paper',[['','לפי הגדרות המדפסת'],...l.map(x=>[x,x])]))};
+  printer.onchange=()=>{p.printer=printer.value;p.paper='';loadPapers()};loadPapers();
+  const tr=el('tr',{},inp('name',{className:'w',dir:'auto'}),el('td',{},pick('kind',[['photo','תמונה'],['doc','מסמך']])),inp('w_mm',{type:'number'}),inp('h_mm',{type:'number'}),inp('price',{type:'number',step:'0.1',min:0}),el('td',{},gray),el('td',{},printer),paper,
+   el('td',{},el('button',{textContent:'הסרה',onclick:()=>{C.products.splice(C.products.indexOf(p),1);tr.remove()}})));return tr}
+$('addP').onclick=()=>{const p={name:'',kind:'photo',w_mm:102,h_mm:152,price:0,printer:'',paper:'',gray:false};C.products.push(p);$('prods').append(prodRow(p))};
+$('save').onclick=async()=>{try{await api('/api/settings',{shop:$('shop').value,currency:$('currency').value,keep_days:$('keep_days').value,auto_print:$('auto_print').checked,products:C.products});$('saved').className='printed';$('saved').textContent='נשמר'}catch(e){$('saved').className='error';$('saved').textContent=e.message}};
+$('closeS').onclick=()=>{settings(false);poll()};
+(async function loop(){await poll().catch(()=>{});setTimeout(loop,2000)})();
+</script></body></html>

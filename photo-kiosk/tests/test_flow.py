@@ -1,0 +1,232 @@
+"""End-to-end over real HTTP: card folder -> station -> main computer -> printed output."""
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import main_app
+import media
+import printing
+import station_app
+
+
+def call(url, body=None, headers=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data, {"X-App": "1", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req) as r:
+            raw = r.read()
+            return r.status, json.loads(raw) if "json" in r.headers["Content-Type"] else raw
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def wait(check, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise AssertionError("timed out")
+
+
+def make_card(card):
+    (card / "DCIM").mkdir(parents=True)
+    halves = Image.new("RGB", (900, 600), "red")
+    halves.paste("blue", (450, 0, 900, 600))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    halves.save(card / "DCIM" / "תמונה 1.JPG", exif=exif, quality=95)
+    halves.save(card / "DCIM" / "a.png")
+    halves.save(card / "DCIM" / "b.tif")
+    halves.save(card / "DCIM" / "c.webp")
+    if media.pillow_heif:
+        halves.save(card / "DCIM" / "d.heic")
+    halves.save(card / "doc.pdf", save_all=True, append_images=[halves])
+    (card / "DCIM" / "clip.mp4").write_bytes(b"video")
+    (card / "DCIM" / "broken.jpg").write_bytes(b"not an image")
+    (card / "DCIM" / "a.cr2").write_bytes(b"raw twin of a.png")
+    (card / "virus.exe").write_bytes(b"MZ")
+    (card / "._a.png").write_bytes(b"x")
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.dir = Path(self.tmp.name)
+        self.card = self.dir / "card"
+        make_card(self.card)
+        self.printed = []
+        fake = lambda pages, p, copies, fill, title, out: self.printed.append(
+            (p["id"], copies, [g().size for g in pages], fill))
+        patch = mock.patch.object(printing, "print_pages", fake)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.main, self.m = self.serve(main_app.make_server(self.dir / "main", 0, "127.0.0.1"))
+        self.station, self.s = self.serve(station_app.make_server(self.dir / "st", 0, [str(self.card)]))
+        self.shop = self.main.RequestHandlerClass.shop
+
+    def serve(self, server):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server, f"http://127.0.0.1:{server.server_port}"
+
+    def connect(self):
+        return call(self.s + "/api/setup", {"main": self.m[7:], "key": self.shop.settings["key"], "station": "עמדה 1"})
+
+    def scan(self):
+        call(self.s + "/api/open", {"drive": str(self.card)})
+        wait(lambda: call(self.s + "/api/state")[1]["scanned"])
+        d = call(self.s + "/api/files")[1]
+        return d["session"], {f["name"]: i for i, f in enumerate(d["files"])}
+
+    def order(self, lines, session, **extra):
+        self.assertEqual(call(self.s + "/api/send", {"session": session, "lines": lines, "name": "לקוח", **extra})[0], 200)
+        return wait(lambda: (x := call(self.s + "/api/state")[1]["sending"])["state"] != "sending" and x)
+
+    def test_whole_flow(self):
+        self.assertEqual(self.connect()[0], 200)
+        session, files = self.scan()
+        self.assertIn("תמונה 1.JPG", files)
+        for hidden in ("virus.exe", "a.cr2", "._a.png"):
+            self.assertNotIn(hidden, files)
+        for name in ("תמונה 1.JPG", "a.png", "b.tif", "c.webp", "doc.pdf", *(["d.heic"] if media.pillow_heif else [])):
+            self.assertEqual(call(f"{self.s}/api/thumb/{session}/{files[name]}")[0], 200, name)
+        self.assertEqual(call(f"{self.s}/api/thumb/{session}/{files['broken.jpg']}")[0], 422)
+        self.assertEqual(call(f"{self.s}/api/pages/{session}/{files['doc.pdf']}")[1]["pages"], 2)
+        for p in self.shop.settings["products"]:
+            p["price"] = 2
+        result = self.order([
+            {"file": files["תמונה 1.JPG"], "product": "10x15", "copies": 3},
+            {"file": files["תמונה 1.JPG"], "product": "20x30", "copies": 1},
+            {"file": files["doc.pdf"], "product": "a4bw", "copies": 2}], session, fill=False)
+        self.assertEqual((result["state"], result["number"]), ("done", 1), result)
+        o = wait(lambda: (x := call(self.m + "/api/orders")[1]) and x[0]["total"] is not None and x[0])
+        self.assertEqual(o["total"], 2 * (3 + 1 + 2 * 2))
+        self.assertEqual(self.printed, [])  # waits for the operator
+        stored = self.shop.file_path(self.shop.get(o["id"]), 0)
+        self.assertEqual(stored.read_bytes(), (self.card / "DCIM" / "תמונה 1.JPG").read_bytes())
+        call(f"{self.m}/api/orders/{o['id']}/print", {})
+        wait(lambda: call(self.m + "/api/orders")[1][0]["status"] == "printed")
+        self.assertEqual([x[:2] for x in self.printed], [("10x15", 3), ("20x30", 1), ("a4bw", 2)])
+        self.assertEqual(self.printed[0][2], [(600, 900)])  # EXIF rotation applied
+        self.assertEqual(len(self.printed[2][2]), 2)
+
+    def test_auto_print_broken_and_manual_files(self):
+        self.connect()
+        self.shop.settings["auto_print"] = True
+        session, files = self.scan()
+        self.order([{"file": files["broken.jpg"], "product": "10x15", "copies": 1},
+                    {"file": files["clip.mp4"], "product": "other", "copies": 1},
+                    {"file": files["a.png"], "product": "10x15", "copies": 1}], session)
+        states = lambda: [x["state"] for x in call(self.m + "/api/orders")[1][0]["lines"]]
+        wait(lambda: states() == ["error", "manual", "printed"])
+
+    def test_card_removed_clears_customer(self):
+        self.connect()
+        self.scan()
+        self.card.rename(self.dir / "gone")
+        s = call(self.s + "/api/state")[1]
+        self.assertEqual((s["drive"], s["count"], s["drives"]), (None, 0, []))
+
+    def test_card_removed_before_send(self):
+        self.connect()
+        session, files = self.scan()
+        self.card.rename(self.dir / "gone")
+        r = self.order([{"file": files["a.png"], "product": "10x15", "copies": 1}], session)
+        self.assertEqual(r["state"], "error")
+        self.assertEqual(call(self.m + "/api/orders")[1], [])
+
+    def test_access(self):
+        self.assertEqual(call(self.m + "/api/station/config")[0], 401)
+        self.assertEqual(call(self.m + "/api/orders", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(call(self.m + "/api/settings", {}, {"X-App": "0"})[0], 403)
+        self.assertEqual(call(self.s + "/api/setup", {"main": self.m[7:], "key": "BAD", "station": "x"})[0], 401)
+        key = {"X-Key": self.shop.settings["key"]}
+        order = lambda name: {"files": [{"name": name, "size": 1}], "lines": [{"file": 0, "product": "10x15", "copies": 1}]}
+        self.assertEqual(call(self.m + "/api/station/orders", order("x.exe"), key)[0], 400)
+        _, made = call(self.m + "/api/station/orders", order("..\\..\\../x.jpg"), key)
+        path = self.shop.file_path(self.shop.get(made["id"]), 0).resolve()
+        self.assertEqual(path.parent, (self.shop.orders / made["id"] / "files").resolve())
+        self.assertEqual(call(f"{self.m}/api/station/orders/{made['id']}/commit", {}, key)[0], 409)
+
+    def test_restart_keeps_orders_and_flags_interrupted_print(self):
+        self.connect()
+        session, files = self.scan()
+        self.order([{"file": files["a.png"], "product": "10x15", "copies": 1}], session)
+        o = next(iter(self.shop.live.values()))
+        wait(lambda: self.shop.jobs.empty())
+        o["lines"][0]["state"] = "printing"
+        self.shop.save(o)
+        again = main_app.Shop(self.dir / "main")
+        self.assertEqual(again.live[o["id"]]["lines"][0]["state"], "error")
+        self.assertEqual(self.printed, [])
+
+
+class Rendering(unittest.TestCase):
+    def test_fill_and_fit(self):
+        img = Image.new("RGB", (900, 600), "red")
+        self.assertEqual(media.compose(img, 400, 600, True).getpixel((0, 0)), (255, 0, 0))
+        fit = media.compose(img, 500, 600, False)
+        self.assertEqual((fit.size, fit.getpixel((0, 300))), ((500, 600), (255, 255, 255)))
+
+    def test_true_size_on_larger_paper(self):
+        a4 = (0, 0, 2480, 3508)
+        x, y, w, h = printing.place(a4, (102, 152), (300, 300))
+        self.assertEqual((w, h), (1204, 1795))
+        self.assertAlmostEqual(x, (2480 - w) / 2, delta=1)
+        self.assertEqual(printing.place(a4, (210, 297), (300, 300)), a4)
+
+    def test_16_bit_scan_is_not_white(self):
+        with tempfile.TemporaryDirectory() as d:
+            Image.new("I;16", (50, 50), 32768).save(Path(d, "s.tif"))
+            self.assertAlmostEqual(media.open_photo(Path(d, "s.tif")).getpixel((5, 5))[0], 128, delta=2)
+
+    @unittest.skipUnless(media.find_soffice(), "LibreOffice not installed")
+    def test_office(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "מסמך.txt").write_text("שלום", "utf-8")
+            pdf = media.office_to_pdf(Path(d, "מסמך.txt"), Path(d, "out", "0.pdf"))
+            self.assertEqual(media.pdf_page_count(pdf), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_windows_printer_and_drives(self):
+        self.assertIsInstance(station_app.Drives([]).now(), dict)
+        name = "Microsoft Print to PDF"
+        if name not in printing.printers():
+            self.skipTest("no PDF printer")
+        self.assertIn("A4", printing.papers(name))
+        import pywintypes, win32con, win32gui, win32print, win32ui
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, "out.pdf")
+            real = win32ui.CreateDCFromHandle
+
+            class ToFile:  # this printer asks for a file name unless StartDoc gets one
+                def __init__(self, h): self.dc = real(h)
+                def StartDoc(self, title): self.dc.StartDoc(title, str(out))
+                def __getattr__(self, k): return getattr(self.dc, k)
+            p = main_app.product("a4", "A4", "photo", 210, 297, printer=name, paper="A4")
+            with mock.patch.object(win32ui, "CreateDCFromHandle", ToFile):
+                printing.print_pages([lambda: Image.new("RGB", (600, 900), "red")], p, 2, True, "בדיקה", d)
+            wait(lambda: out.exists() and out.stat().st_size > 0)
+            time.sleep(2)
+            self.assertEqual(media.pdf_page_count(out), 2)
+            page = media.pdf_page(out, 0, 1000)
+            self.assertAlmostEqual(page.height / page.width, 297 / 210, delta=0.02)
+            r, g, b = page.getpixel((page.width // 2, page.height // 2))
+            self.assertTrue(r > 200 and g < 60 and b < 60, (r, g, b))
+
+
+if __name__ == "__main__":
+    unittest.main()
