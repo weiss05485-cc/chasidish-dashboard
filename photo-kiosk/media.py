@@ -178,9 +178,22 @@ def office_to_pdf(src, dest):
     return dest
 
 
-def thumbnail(path, size=320):
+def crop_photo(img, crop):
+    """crop = [x, y, w, h] as fractions of the upright picture."""
+    if not crop:
+        return img
+    x, y, w, h = crop
+    left, top = min(round(x * img.width), img.width - 1), min(round(y * img.height), img.height - 1)
+    return img.crop((left, top, max(left + 1, min(img.width, round((x + w) * img.width))),
+                     max(top + 1, min(img.height, round((y + h) * img.height)))))
+
+
+def thumbnail(path, size=320, crop=None):
     """JPEG bytes for a photo or PDF."""
-    img = pdf_page(path, 0, size) if ext(str(path)) == "pdf" else open_photo(path, size)
+    if ext(str(path)) == "pdf":
+        img = pdf_page(path, 0, size)
+    else:
+        img = crop_photo(open_photo(path, int(size / min(crop[2:])) if crop else size), crop)
     img.thumbnail((size, size))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=82)

@@ -242,7 +242,8 @@ class Station:
                 if n not in index:
                     index[n] = len(files)
                     files.append(f)
-                lines.append({"file": index[n], "product": ln.get("product"), "copies": ln.get("copies")})
+                lines.append({"file": index[n], "product": ln.get("product"), "copies": ln.get("copies"),
+                              "crop": ln.get("crop")})
             order = {"station": self.config["station"], "name": body.get("name"), "phone": body.get("phone"),
                      "fill": bool(body.get("fill", True)), "lines": lines,
                      "files": [{"name": f["name"], "size": f["size"]} for f in files]}

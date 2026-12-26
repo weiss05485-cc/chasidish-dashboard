@@ -64,6 +64,21 @@ def number(value, low, high, integer=False):
     return int(n) if integer or n == int(n) else round(n, 2)
 
 
+def crop_rect(value):
+    """[x, y, w, h] as fractions of the picture, or None for no crop."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) != 4:
+        raise HttpError(400, "חיתוך לא תקין")
+    try:
+        x, y, w, h = (float(v) for v in value)
+    except (TypeError, ValueError):
+        raise HttpError(400, "חיתוך לא תקין") from None
+    if not (x >= 0 and y >= 0 and w >= 0.02 and h >= 0.02 and x + w <= 1.001 and y + h <= 1.001):
+        raise HttpError(400, "חיתוך לא תקין")
+    return [x, y, w, h]
+
+
 class Shop:
     def __init__(self, data):
         self.data, self.orders = Path(data), Path(data, "orders")
@@ -151,6 +166,7 @@ class Shop:
                                    "product_name": p["name"] if kind != "other" else "לטיפול בדלפק",
                                    "price": p["price"] if kind != "other" else None,
                                    "copies": number(ln.get("copies"), 1, 999, True),
+                                   "crop": crop_rect(ln.get("crop")) if kind == "photo" else None,
                                    "state": "manual" if kind == "other" else "pending", "error": ""})
         with self.lock:
             day = datetime.now().strftime("%Y%m%d")
@@ -279,7 +295,9 @@ class Shop:
                 pages = [lambda i=i: media.pdf_page(path, i, px) for i in range(media.pdf_page_count(path))]
                 fill = False
             else:
-                pages, fill = [lambda: media.open_photo(path)], order["fill"]
+                crop = ln.get("crop")
+                pages = [lambda: media.crop_photo(media.open_photo(path), crop)]
+                fill = bool(crop) or order["fill"]  # a cropped picture already has the paper's shape
             printing.print_pages(pages, p, ln["copies"], fill,
                                  f"הזמנה {order['number']} - {order['files'][n]['name']}", self.data / "print_output")
             ln["state"], ln["error"] = "printed", ""
@@ -447,11 +465,14 @@ class MainHandler(Handler):
                 if n >= len(order["files"]) or order["files"][n]["kind"] == "other":
                     raise HttpError(404, "אין תצוגה")
                 size = 1400 if query.get("big") else 260
-                cache = shop.orders / order["id"] / "thumbs" / f"{n}_{size}.jpg"
+                line = int(query["line"]) if query.get("line", "").isdecimal() else -1
+                ln = order["lines"][line] if 0 <= line < len(order["lines"]) else {}
+                crop = ln.get("crop") if ln.get("file") == n else None
+                cache = shop.orders / order["id"] / "thumbs" / f"{n}_{size}{f'_line{line}' if crop else ''}.jpg"
                 if not cache.exists():
                     with self.thumbs:
                         try:
-                            data = media.thumbnail(shop.printable(order, n), size)
+                            data = media.thumbnail(shop.printable(order, n), size, crop)
                         except media.MediaError as e:
                             raise HttpError(422, str(e)) from e
                     cache.parent.mkdir(exist_ok=True)

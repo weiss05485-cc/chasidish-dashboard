@@ -47,6 +47,13 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 #phone{display:flex;gap:36px;justify-content:center;flex-wrap:wrap;margin-top:34px;padding-top:28px;border-top:1px solid var(--line);width:min(860px,94vw)}
 #phone figure{margin:0;width:250px}#phone img{width:200px;height:200px;border-radius:10px;display:block;margin:0 auto 8px}#phone figcaption{font-size:17px}#phone bdi{font-weight:600}
 #phone h2{width:100%;margin:0 0 -12px;font-size:26px}
+#crop{position:fixed;inset:0;background:#0c141b;color:#fff;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px;z-index:5}
+#crop h2{margin:0;font-size:24px}#cropArea{flex:1;min-height:0;width:100%;display:grid;place-items:center}
+#stage{position:relative;overflow:hidden;direction:ltr;touch-action:none;line-height:0}#stage img{display:block;width:100%;height:100%;-webkit-user-drag:none}
+#frame{position:absolute;border:3px solid #fff;box-shadow:0 0 0 9999px rgba(12,20,27,.68);cursor:move;touch-action:none}
+#frame::before,#frame::after{content:"";position:absolute;border:0 solid rgba(255,255,255,.45)}#frame::before{inset:0 33.33%;border-width:0 1px}#frame::after{inset:33.33% 0;border-width:1px 0}
+#crop button{color:var(--ink)}#crop .go{color:#fff}#crop input{padding:0;min-height:48px;width:min(420px,60vw);background:none;border:0;accent-color:#fff}
+#crop label{margin:0}
 </style></head><body>
 <div id="offline" hidden></div>
 
@@ -88,9 +95,13 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
  <button class="go" id="finish">סיום</button></section>
 
 <div id="big" hidden><img id="bigImg" alt=""><button id="bigClose">סגירה</button></div>
+<div id="crop" hidden role="dialog" aria-modal="true" aria-labelledby="cropTitle"><h2 id="cropTitle"></h2>
+ <div id="cropArea"><div id="stage"><img id="cropImg" alt=""><div id="frame"></div></div><p id="cropMsg"></p></div>
+ <div class="row"><label for="cropZoom">הגדלה</label><input type="range" id="cropZoom" min="1" max="4" step="0.02"><button id="cropTurn">סיבוב המסגרת</button></div>
+ <div class="row"><button id="cropCancel">ביטול</button><button id="cropNone">בלי חיתוך</button><button class="go" id="cropSave">שמירת החיתוך</button></div></div>
 <script>
 const $=id=>document.getElementById(id), VIEWS=['setup','welcome','gallery','checkout','sending','done'];
-let S=null, view='', session=null, files=[], sel=new Map(), pages={}, tab='photo', size={}, shown=0, step='gallery', fill=true, list=[], doneAt=0, busy=false, loadedCount=-1;
+let S=null, view='', session=null, files=[], sel=new Map(), crops=new Map(), pages={}, tab='photo', size={}, shown=0, step='gallery', fill=true, list=[], doneAt=0, busy=false, loadedCount=-1;
 const PAGE=200, TABS={photo:'תמונות',doc:'מסמכים',other:'קבצים אחרים'};
 const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069'); // keep 10×15 from flipping in Hebrew text
 async function api(path,body){
@@ -121,7 +132,7 @@ async function tick(){
   if(loadedCount!==S.count||(S.scanned&&!list.scanned))await load();
   show(step);
 }
-function reset(){files=[];sel.clear();pages={};session=null;loadedCount=-1;list=[];step='gallery';fill=true;tab='photo';$('cName').value=$('cPhone').value='';$('sendErr').textContent='';$('big').hidden=true;$('grid').replaceChildren()}
+function reset(){files=[];sel.clear();crops.clear();$('crop').hidden=true;pages={};session=null;loadedCount=-1;list=[];step='gallery';fill=true;tab='photo';$('cName').value=$('cPhone').value='';$('sendErr').textContent='';$('big').hidden=true;$('grid').replaceChildren()}
 function welcome(){
   $('shopName').textContent='הדפסת תמונות ב'+S.shop.shop;const d=S.drives;
   $('welcomeText').textContent=d.length?'מצאנו כרטיס. לחצו עליו כדי לראות את הקבצים.':'הכניסו כרטיס זיכרון או דיסק און־קי למחשב';
@@ -156,15 +167,38 @@ function tile(f){
   if(canShow){const im=el('img',{loading:'lazy',alt:'',src:`/api/thumb/${session}/${f.i}`});im.onerror=()=>pic.replaceChildren(el('b',{textContent:ext}));pic.append(im)}else pic.append(el('b',{textContent:ext}));
   const n=el('span'), other=el('div',{className:'more'});
   const minus=el('button',{textContent:'−',ariaLabel:'פחות'}), plus=el('button',{textContent:'+',ariaLabel:'עוד'});
-  const q=el('div',{className:'qty'},plus,n);if(canShow)q.append(el('button',{className:'zoom',textContent:'הגדלה',onclick:()=>{$('bigImg').src=`/api/thumb/${session}/${f.i}?big=1`;$('big').hidden=false}}));q.append(minus);
+  const q=el('div',{className:'qty'},plus,n);if(f.kind==='photo')q.append(el('button',{className:'zoom',textContent:'חיתוך',onclick:()=>openCrop(f,t)}));else if(canShow)q.append(el('button',{className:'zoom',textContent:'הגדלה',onclick:()=>{$('bigImg').src=`/api/thumb/${session}/${f.i}?big=1`;$('big').hidden=false}}));q.append(minus);
   const t=el('div',{className:'tile'},pic,el('div',{className:'name',textContent:f.name,title:f.folder}),q,other);
   t.draw=()=>{const m=sel.get(f.i)||{},id=activeId();n.textContent=m[id]||0;t.classList.toggle('sel',Object.keys(m).length>0);minus.disabled=!m[id];plus.disabled=!id||(tab==='other'&&m.other);
-    other.textContent=Object.keys(m).filter(k=>k!==id).map(k=>`${dims(prod(k)?.name)}: ${m[k]}`).join(' · ')};
+    other.textContent=[...(crops.has(f.i+'|'+id)?['עם חיתוך']:[]),...Object.keys(m).filter(k=>k!==id).map(k=>`${dims(prod(k)?.name)}: ${m[k]}`)].join(' · ')};
   const add=d=>{const id=activeId();if(!id)return;change(f.i,id,(sel.get(f.i)?.[id]||0)+d);t.draw();sum()};
   pic.onclick=()=>add(sel.get(f.i)?.[activeId()]?-999:1);plus.onclick=()=>add(1);minus.onclick=()=>add(-1);t.draw();return t}
-function change(i,id,n){const m=sel.get(i)||{};n=Math.max(0,Math.min(n,id==='other'?1:999));if(n)m[id]=n;else delete m[id];
+function change(i,id,n){const m=sel.get(i)||{};n=Math.max(0,Math.min(n,id==='other'?1:999));if(n)m[id]=n;else{delete m[id];crops.delete(i+'|'+id)}
   if(Object.keys(m).length)sel.set(i,m);else sel.delete(i);
   if(n&&files[i].kind==='doc'&&!(i in pages)){pages[i]=null;if(/\.pdf$/i.test(files[i].name)){const ses=session;api(`/api/pages/${ses}/${i}`).then(d=>{if(ses===session){pages[i]=d.pages;sum()}}).catch(()=>{})}}}
+// --- crop editor. State: frame centre (cx, cy) in 0..1, zoom z, landscape or portrait frame.
+let K=null;
+function openCrop(f,t){const p=prod(size.photo);if(!p)return;const im=$('cropImg');K={f,t,p,ready:false};
+  $('cropTitle').textContent='חיתוך לגודל '+dims(p.name);$('cropMsg').textContent='טוענים את התמונה…';$('stage').hidden=true;$('cropSave').disabled=true;$('crop').hidden=false;
+  im.onload=()=>{K.W=im.naturalWidth;K.H=im.naturalHeight;const c=crops.get(f.i+'|'+p.id);K.land=K.W>=K.H;K.cx=K.cy=.5;K.z=1;
+    if(c){K.land=c[2]*K.W>=c[3]*K.H;K.cx=c[0]+c[2]/2;K.cy=c[1]+c[3]/2;K.z=full().w/c[2]}
+    K.ready=true;$('cropMsg').textContent='';$('stage').hidden=false;$('cropSave').disabled=false;$('cropZoom').value=K.z;fitStage();drawCrop()};
+  im.onerror=()=>{$('cropMsg').textContent='לא ניתן להציג את התמונה'};im.src=`/api/thumb/${session}/${f.i}?big=1`}
+function full(){const a=Math.max(K.p.w_mm,K.p.h_mm)/Math.min(K.p.w_mm,K.p.h_mm),r=K.land?a:1/a,w=Math.min(K.W,K.H*r);return{w:w/K.W,h:w/r/K.H}}
+function rect(){const m=full(),w=m.w/K.z,h=m.h/K.z;K.cx=Math.min(1-w/2,Math.max(w/2,K.cx));K.cy=Math.min(1-h/2,Math.max(h/2,K.cy));return[Math.max(0,K.cx-w/2),Math.max(0,K.cy-h/2),w,h]}
+function drawCrop(){const[x,y,w,h]=rect();Object.assign($('frame').style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'})}
+function fitStage(){if(!K?.ready)return;const a=$('cropArea'),s=Math.min(a.clientWidth/K.W,a.clientHeight/K.H);$('stage').style.width=K.W*s+'px';$('stage').style.height=K.H*s+'px'}
+function closeCrop(){$('crop').hidden=true;$('cropImg').onload=$('cropImg').onerror=null;$('cropImg').removeAttribute('src');K=null}
+addEventListener('resize',fitStage);
+$('stage').onpointerdown=e=>{if(!K?.ready)return;$('stage').setPointerCapture(e.pointerId);K.drag={x:e.clientX,y:e.clientY}};
+$('stage').onpointermove=e=>{if(!K?.drag)return;const s=$('stage');K.cx+=(e.clientX-K.drag.x)/s.clientWidth;K.cy+=(e.clientY-K.drag.y)/s.clientHeight;K.drag={x:e.clientX,y:e.clientY};drawCrop()};
+$('stage').onpointerup=$('stage').onpointercancel=()=>{if(K)K.drag=null};
+$('stage').addEventListener('dragstart',e=>e.preventDefault());
+$('cropZoom').oninput=()=>{if(K?.ready){K.z=+$('cropZoom').value;drawCrop()}};
+$('cropTurn').onclick=()=>{if(K?.ready){K.land=!K.land;drawCrop()}};
+$('cropCancel').onclick=closeCrop;
+$('cropNone').onclick=()=>{crops.delete(K.f.i+'|'+K.p.id);K.t.draw();closeCrop()};
+$('cropSave').onclick=()=>{const{f,t,p}=K;crops.set(f.i+'|'+p.id,rect());if(!sel.get(f.i)?.[p.id])change(f.i,p.id,1);t.draw();sum();closeCrop()};
 function totals(){const by={};let price=0,known=true;
   for(const [i,m] of sel)for(const [id,c] of Object.entries(m)){const pg=files[i].kind==='doc'?pages[i]:1;(by[id]??={files:0,sheets:0,known:true});by[id].files++;by[id].sheets+=c*(pg||1);if(pg==null)by[id].known=false;
     const p=prod(id)?.price;if(!p||pg==null)known=false;else price+=p*pg*c}
@@ -175,17 +209,17 @@ function checkout(){step='checkout';const t=totals();
    ...Object.entries(t.by).map(([id,x])=>el('tr',{},el('td',{textContent:id==='other'?'לטיפול בדלפק':dims(prod(id)?.name)}),el('td',{textContent:x.files}),el('td',{textContent:id==='other'?'':x.known?x.sheets:'ייקבע בדלפק'}))),
    el('tr',{},el('th',{textContent:'סה״כ'}),el('th'),el('th',{textContent:t.known?money(t.price):'המחיר ייקבע בדלפק'})));
   $('fillBox').hidden=![...sel.keys()].some(i=>files[i].kind==='photo');drawFill();show('checkout')}
-function drawFill(){document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך.'}
+function drawFill(){document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך.';if(crops.size)$('fillNote').textContent+=' תמונות שחתכתם יודפסו לפי החיתוך.'}
 async function finish(){welcome.skip=true;$('drives').dataset.sig='';await api('/api/reset',{}).catch(()=>{});reset();tick()}
 $('all').onclick=()=>{const id=activeId();list.forEach(f=>{if(!sel.get(f.i)?.[id])change(f.i,id,1)});document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
-$('none').onclick=()=>{sel.clear();document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
+$('none').onclick=()=>{sel.clear();crops.clear();document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
 $('moreBtn').onclick=()=>more();$('next').onclick=checkout;$('cancel').onclick=finish;$('finish').onclick=finish;
 $('back').onclick=()=>{step='gallery';$('sendErr').textContent='';show('gallery')};
 $('bigClose').onclick=$('big').onclick=()=>{$('big').hidden=true;$('bigImg').removeAttribute('src')};
 document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{fill=b.dataset.fill==='1';drawFill()});
 $('send').onclick=async()=>{if(busy)return;
   if(!$('cName').value.trim()&&!$('cPhone').value.trim()){$('sendErr').textContent='נא למלא שם או טלפון';return}
-  busy=true;$('sendErr').textContent='';const lines=[];for(const [file,m] of sel)for(const [product,copies] of Object.entries(m))lines.push({file,product,copies});
+  busy=true;$('sendErr').textContent='';const lines=[];for(const [file,m] of sel)for(const [product,copies] of Object.entries(m))lines.push({file,product,copies,crop:crops.get(file+'|'+product)||null});
   try{await api('/api/send',{session,lines,fill,name:$('cName').value,phone:$('cPhone').value});await tick()}catch(e){$('sendErr').textContent=e.message}busy=false};
 $('setupForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/setup',{main:$('sMain').value,key:$('sKey').value,station:$('sName').value});tick()}catch(x){$('setupErr').textContent=x.message}};
 document.addEventListener('contextmenu',e=>e.preventDefault());

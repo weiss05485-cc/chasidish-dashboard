@@ -73,8 +73,8 @@ function draw(){
      o.status!=='done'?status('done','נמסר ללקוח'):status('printed','החזרה להודפסו'),el('button',{textContent:'פתיחת התיקייה',onclick:act(()=>post('folder'))}),
      el('button',{textContent:'מחיקה',onclick:act(async()=>{if(confirm(`למחוק את הזמנה ${o.number} וכל הקבצים שלה?`)){await post('delete');cur=null}})})),
    el('div',{id:'lines'},...o.lines.map((l,i)=>{const f=o.files[l.file],pic=el('div',{className:'p'}),ext=f.name.split('.').pop().toUpperCase();
-     if(f.kind!=='other'){const im=el('img',{loading:'lazy',alt:f.name,src:`/api/orders/${o.id}/thumb/${l.file}`,onclick:()=>{$('big').firstChild.src=`/api/orders/${o.id}/thumb/${l.file}?big=1`;$('big').hidden=false}});im.onerror=()=>pic.replaceChildren(ext);pic.append(im)}else pic.append(ext);
-     return el('div',{className:'l'},pic,el('div',{className:'t'},el('div',{className:'n',textContent:f.name}),el('div',{textContent:`${dims(l.product_name)} × ${l.copies}`+(f.kind==='doc'&&f.pages?` (${f.pages} עמ׳)`:'')}),
+     if(f.kind!=='other'){const im=el('img',{loading:'lazy',alt:f.name,src:`/api/orders/${o.id}/thumb/${l.file}?line=${i}`,onclick:()=>{$('big').firstChild.src=`/api/orders/${o.id}/thumb/${l.file}?big=1&line=${i}`;$('big').hidden=false}});im.onerror=()=>pic.replaceChildren(ext);pic.append(im)}else pic.append(ext);
+     return el('div',{className:'l'},pic,el('div',{className:'t'},el('div',{className:'n',textContent:f.name}),el('div',{textContent:`${dims(l.product_name)} × ${l.copies}`+(f.kind==='doc'&&f.pages?` (${f.pages} עמ׳)`:'')+(l.crop?' · חיתוך לקוח':'')}),
        el('div',{className:'st '+l.state,textContent:ST[l.state]+(l.error||f.error?': '+(l.error||f.error):'')}),
        ...(l.state==='manual'?[]:[el('button',{textContent:l.state==='printed'?'הדפסה חוזרת':'הדפסה',disabled:['queued','printing'].includes(l.state),onclick:act(async()=>{if(l.state!=='printed'||confirm('הפריט כבר הודפס. להדפיס שוב?'))await api(`/api/orders/${o.id}/print`,{lines:[i]})})})])))})));
   $('detail').scrollTop=top}

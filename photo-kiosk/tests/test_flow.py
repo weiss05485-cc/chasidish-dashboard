@@ -1,4 +1,5 @@
 """End-to-end over real HTTP: card folder -> station -> main computer -> printed output."""
+import io
 import json
 import sys
 import tempfile
@@ -160,6 +161,24 @@ class Flow(unittest.TestCase):
         path = self.shop.file_path(self.shop.get(made["id"]), 0).resolve()
         self.assertEqual(path.parent, (self.shop.orders / made["id"] / "files").resolve())
         self.assertEqual(call(f"{self.m}/api/station/orders/{made['id']}/commit", {}, key)[0], 409)
+
+    def test_crop(self):
+        self.connect()
+        session, files = self.scan()
+        n = files["תמונה 1.JPG"]  # upright: 600x900, red on top, blue below
+        self.order([{"file": n, "product": "10x15", "copies": 1, "crop": [0.25, 0.5, 0.5, 0.5]},
+                    {"file": n, "product": "13x18", "copies": 1}], session, fill=False)
+        o = call(self.m + "/api/orders")[1][0]
+        thumb = lambda q: Image.open(io.BytesIO(call(f"{self.m}/api/orders/{o['id']}/thumb/0?{q}")[1])).convert("RGB")
+        top = lambda im: im.getpixel((im.width // 2, im.height // 10))
+        self.assertGreater(top(thumb("line=0"))[2], 200)  # blue
+        self.assertGreater(top(thumb("line=1"))[0], 200)  # red
+        call(f"{self.m}/api/orders/{o['id']}/print", {})
+        wait(lambda: len(self.printed) == 2)
+        self.assertEqual([(x[2], x[3]) for x in self.printed], [([(300, 450)], True), ([(600, 900)], False)])
+        for bad in ([0, 0, 2, 1], [0, 0, 0, 0], ["x", 0, 1, 1], [float("nan"), 0, 1, 1], "all", [0.9, 0, 0.5, 1]):
+            with self.assertRaises(main_app.HttpError):
+                main_app.crop_rect(bad)
 
     def test_phone_order(self):
         phone = {"X-Key": self.shop.settings["phone_key"]}
