@@ -15,7 +15,7 @@ button:disabled{opacity:.45;cursor:default}
 input{font:inherit;width:100%;min-height:56px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:#fff}
 label{display:block;margin:16px 0 6px;font-weight:600}
 .view{flex:1;min-height:0;display:flex;flex-direction:column}
-.center{align-items:center;justify-content:center;text-align:center;padding:24px;overflow:auto}
+.center{align-items:center;justify-content:safe center;text-align:center;padding:24px;overflow:auto}
 .center h1{font-size:clamp(34px,5vw,60px);margin:0 0 10px;line-height:1.15;text-wrap:balance}
 .center p{font-size:22px;color:var(--soft);margin:0 0 26px;max-width:32em}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;width:min(520px,94vw);text-align:right}
@@ -54,15 +54,20 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 #frame::before,#frame::after{content:"";position:absolute;border:0 solid rgba(255,255,255,.45)}#frame::before{inset:0 33.33%;border-width:0 1px}#frame::after{inset:33.33% 0;border-width:1px 0}
 #crop button{color:var(--ink)}#crop .go{color:#fff}#crop input{padding:0;min-height:48px;width:min(420px,60vw);background:none;border:0;accent-color:#fff}
 #crop label{margin:0}
+#kb{position:relative;z-index:7;background:#c9d4db;border-top:1px solid #aebcc6;padding:10px;direction:ltr;display:grid;gap:7px;justify-content:center}
+#kb div{display:flex;gap:7px;justify-content:center}#kb button{width:min(76px,7.6vw);min-height:min(58px,8.4vh);padding:0;font-size:25px;touch-action:manipulation}#kb button:active{background:var(--act-soft)}
+#kb .w{width:min(140px,13vw);font-size:19px}#kb .sp{width:min(400px,34vw)}#kb.digits button{width:110px}#kb .ok{background:var(--act);color:#fff;border-color:var(--act);font-weight:600}
+#staff{position:fixed;bottom:14px;left:14px;font-size:15px;color:var(--soft);min-height:44px;padding:6px 14px;background:transparent}
+#exit{position:fixed;inset:0;z-index:6;background:rgba(12,20,27,.75);display:flex;justify-content:center;align-items:flex-start;padding-top:5vh}
 </style></head><body>
 <div id="offline" hidden></div>
 
 <section id="setup" class="view center" hidden><form class="panel" id="setupForm">
  <h2 style="margin:0">חיבור העמדה למחשב הראשי</h2>
  <p style="font-size:17px;margin:8px 0 0">הכתובת והקוד מופיעים במחשב הראשי, במסך ההגדרות.</p>
- <label for="sMain">כתובת המחשב הראשי</label><input id="sMain" dir="ltr" placeholder="192.168.1.10:8377" required>
- <label for="sKey">קוד חיבור</label><input id="sKey" dir="ltr" autocomplete="off" required>
- <label for="sName">שם העמדה</label><input id="sName" placeholder="עמדה 1" required>
+ <label for="sMain">כתובת המחשב הראשי</label><input id="sMain" dir="ltr" data-kb="num" data-extra=".:" placeholder="192.168.1.10:8377" required>
+ <label for="sKey">קוד חיבור</label><input id="sKey" dir="ltr" data-kb="en" autocomplete="off" required>
+ <label for="sName">שם העמדה</label><input id="sName" data-kb="he" placeholder="עמדה 1" required>
  <p class="err" id="setupErr" style="font-size:17px;margin:12px 0"></p>
  <button class="go">חיבור</button></form></section>
 
@@ -82,8 +87,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
  <div id="fillBox"><label>איך להתאים את התמונה לנייר?</label><div class="row">
   <button data-fill="1">מילוי כל הנייר</button><button data-fill="0">תמונה שלמה עם שוליים לבנים</button></div>
   <p style="font-size:16px;margin:8px 0 0" id="fillNote"></p></div>
- <label for="cName">שם</label><input id="cName" maxlength="60" autocomplete="off">
- <label for="cPhone">טלפון</label><input id="cPhone" maxlength="20" inputmode="tel" dir="ltr" autocomplete="off">
+ <label for="cName">שם</label><input id="cName" data-kb="he" maxlength="60" autocomplete="off">
+ <label for="cPhone">טלפון</label><input id="cPhone" maxlength="20" data-kb="num" data-extra="-+" dir="ltr" autocomplete="off">
  <p class="err" id="sendErr" style="font-size:18px;margin:12px 0"></p>
  <div class="row"><button id="back">חזרה לבחירה</button><div class="grow"></div><button class="go" id="send">שליחה להדפסה</button></div></div></section>
 
@@ -94,6 +99,11 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
  <h1 style="font-size:36px;margin-top:20px">ההזמנה נשלחה לדלפק</h1><p id="doneText"></p>
  <button class="go" id="finish">סיום</button></section>
 
+<button id="staff" hidden>לצוות החנות</button>
+<div id="exit" hidden role="dialog" aria-modal="true" aria-labelledby="exitTitle"><form class="panel" id="exitForm"><h2 id="exitTitle" style="margin:0">סגירת תוכנת העמדה</h2>
+ <div id="codeBox"><label for="exitCode">קוד יציאה</label><input id="exitCode" type="password" dir="ltr" maxlength="8" autocomplete="off" data-kb="num"></div>
+ <p class="err" id="exitErr" style="font-size:17px;margin:10px 0"></p><div class="row"><button type="button" id="exitCancel">ביטול</button><div class="grow"></div><button class="go">סגירה</button></div></form></div>
+<div id="kb" hidden></div>
 <div id="big" hidden><img id="bigImg" alt=""><button id="bigClose">סגירה</button></div>
 <div id="crop" hidden role="dialog" aria-modal="true" aria-labelledby="cropTitle"><h2 id="cropTitle"></h2>
  <div id="cropArea"><div id="stage"><img id="cropImg" alt=""><div id="frame"></div></div><p id="cropMsg"></p></div>
@@ -108,13 +118,13 @@ async function api(path,body){
   const r=await fetch(path,body?{method:'POST',headers:{'X-App':'1','Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const d=await r.json(); if(!r.ok) throw new Error(d.error||'שגיאה'); return d}
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
-function show(v){if(v===view)return;view=v;VIEWS.forEach(x=>$(x).hidden=x!==v)}
+function show(v){$('staff').hidden=!['setup','welcome'].includes(v);if(v===view)return;view=v;hideKb();VIEWS.forEach(x=>$(x).hidden=x!==v)}
 const products=k=>(S.shop?.products||[]).filter(p=>p.kind===k);
 const prod=id=>S.shop.products.find(p=>p.id===id);
 const activeId=()=>tab==='other'?'other':size[tab];
 const money=n=>(Number.isInteger(n)?n:n.toFixed(2))+' '+S.shop.currency;
 
-async function tick(){
+async function tick(){if(leaving)return;
   try{S=await api('/api/state')}catch{$('offline').hidden=false;$('offline').textContent='תוכנת העמדה נסגרה. יש להפעיל אותה מחדש.';return}
   $('offline').hidden=!S.configured||S.online;$('offline').textContent=S.problem||'אין חיבור למחשב הראשי';
   if(!S.configured||!S.shop){if(!S.configured)show('setup');else{show('welcome');$('shopName').textContent='רק רגע';$('welcomeText').textContent='מתחברים למחשב הראשי…'}return}
@@ -222,6 +232,29 @@ $('send').onclick=async()=>{if(busy)return;
   busy=true;$('sendErr').textContent='';const lines=[];for(const [file,m] of sel)for(const [product,copies] of Object.entries(m))lines.push({file,product,copies,crop:crops.get(file+'|'+product)||null});
   try{await api('/api/send',{session,lines,fill,name:$('cName').value,phone:$('cPhone').value});await tick()}catch(e){$('sendErr').textContent=e.message}busy=false};
 $('setupForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/setup',{main:$('sMain').value,key:$('sKey').value,station:$('sName').value});tick()}catch(x){$('setupErr').textContent=x.message}};
+// --- on-screen keyboard: works by touch and mouse; a real keyboard keeps working too
+let kbFor=null,kbMode='he',leaving=false;
+const ROWS={he:['1234567890','קראטוןםפ','שדגכעיחלךף',"זסבהנמצתץ'"],en:['1234567890','qwertyuiop','asdfghjkl','zxcvbnm'],num:['123','456','789']};
+function hideKb(){kbFor=null;$('kb').hidden=true}
+function type(ch){const i=kbFor;if(!i)return;const a=i.selectionStart,b=i.selectionEnd;
+  if(ch===null)i.setRangeText('',a===b?Math.max(0,a-1):a,b,'end');else if(i.maxLength<0||i.value.length-(b-a)<i.maxLength)i.setRangeText(ch,a,b,'end');
+  i.dispatchEvent(new Event('input',{bubbles:true}));i.scrollLeft=i.scrollWidth}
+function drawKb(){const k=(t,f,c='')=>el('button',{type:'button',textContent:t,className:c,onclick:f,tabIndex:-1}),row=(...x)=>el('div',{},...x),ch=c=>k(c,()=>type(c)),go=m=>()=>{kbMode=m;drawKb()};
+  const del=k('מחיקה',()=>type(null),'w'),ok=k('סיום',()=>{kbFor?.blur();hideKb()},'w ok'),x=[...(kbFor.dataset.extra||'')];$('kb').className=kbMode==='num'?'digits':'';
+  const rows=ROWS[kbMode].map(r=>row(...[...r].map(ch)));
+  if(kbMode==='num')rows.push(row(...(x[0]?[ch(x[0])]:[]),ch('0'),...(x[1]?[ch(x[1])]:[])),row(del,...(kbFor.id==='sMain'?[k('ABC',go('en'),'w')]:[]),ok));
+  else rows.push(row(kbFor.dataset.kb==='num'?k('123',go('num'),'w'):k(kbMode==='he'?'ABC':'אבג',go(kbMode==='he'?'en':'he'),'w'),ch('-'),k('רווח',()=>type(' '),'sp'),ch('.'),del,ok));
+  $('kb').replaceChildren(...rows)}
+document.querySelectorAll('input[data-kb]').forEach(i=>{i.inputMode='none';
+  const open=()=>{if(kbFor===i&&!$('kb').hidden)return;kbFor=i;kbMode=i.dataset.kb;drawKb();$('kb').hidden=false;requestAnimationFrame(()=>i.scrollIntoView({block:'center'}))};
+  i.addEventListener('focus',open);i.addEventListener('click',open);i.addEventListener('blur',()=>{if(kbFor===i)hideKb()})});
+$('kb').addEventListener('pointerdown',e=>e.preventDefault());$('kb').addEventListener('mousedown',e=>e.preventDefault());
+// --- staff exit
+function closeExit(){$('exit').hidden=true;$('exitCode').value='';$('exitErr').textContent='';hideKb()}
+$('staff').onclick=()=>{$('codeBox').hidden=!S?.exit_needs_code;$('exit').hidden=false;if(S?.exit_needs_code)$('exitCode').focus()};
+$('exitCancel').onclick=closeExit;
+$('exitForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/exit',{code:$('exitCode').value});leaving=true;closeExit();show('welcome');$('staff').hidden=true;$('shopName').textContent='העמדה נסגרה';$('welcomeText').textContent='לפתיחה מחדש: Photo Station בשולחן העבודה.';$('drives').hidden=$('phone').hidden=true}
+  catch(x){$('exitErr').textContent=x.message;$('exitCode').value='';$('exitCode').focus()}};
 document.addEventListener('contextmenu',e=>e.preventDefault());
 (async function loop(){await tick().catch(()=>{});setTimeout(loop,view==='sending'?400:1200)})();
 </script></body></html>

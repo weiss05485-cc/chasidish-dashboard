@@ -133,6 +133,24 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(403, "בקשה לא מורשית")
 
 
+def close_kiosk(profile):
+    """Close the full-screen Edge that uses this profile, and no other browser window."""
+    import subprocess
+    if sys.platform != "win32":
+        return
+    script = (
+        "$p = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | "
+        "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:KIOSK_PROFILE) } | "
+        "ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue });"
+        "$p | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep -Milliseconds 1500;"
+        "$p | Stop-Process -Force -ErrorAction SilentlyContinue")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", script], timeout=40, capture_output=True,
+                       env={**os.environ, "KIOSK_PROFILE": str(profile)}, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        log.exception("could not close the kiosk window")
+
+
 def open_url(url, kiosk_profile=None):
     """Open in the default browser, or full-screen Edge with its own profile for kiosks."""
     import subprocess

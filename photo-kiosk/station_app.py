@@ -1,6 +1,7 @@
 """Customer station: detects a memory card, shows its files, sends the choice to the main computer."""
 import argparse
 import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -12,7 +13,8 @@ import time
 from pathlib import Path
 
 import media
-from web_common import ROOT, Handler, HttpError, Server, log, open_url, read_json, setup_logging, write_json
+from web_common import (ROOT, Handler, HttpError, Server, close_kiosk, log, open_url, read_json, setup_logging,
+                        write_json)
 
 PORT = 8378
 MAX_FILES = 30000
@@ -138,6 +140,8 @@ class Station:
         self.lock = threading.RLock()
         self.shop, self.online, self.problem = None, False, ""
         self.session = 0
+        self.wrong_codes, self.locked_until = 0, 0.0
+        self.quit = lambda: None  # set by main()
         self.clear()
         threading.Thread(target=self.poll_main, daemon=True).start()
 
@@ -151,9 +155,33 @@ class Station:
 
     def refresh(self):
         try:
-            self.shop, self.online, self.problem = self.remote().call("GET", "config", timeout=5), True, ""
+            self.accept(self.remote().call("GET", "config", timeout=5))
         except (ConnectionError, HttpError) as e:
             self.online, self.problem = False, str(e)
+
+    def accept(self, shop):
+        """Settings from the main computer. The exit code is kept apart: the customer's page never gets it."""
+        code = shop.pop("exit_code", None)
+        if code and code != self.config.get("exit_code"):
+            self.config = {**self.config, "exit_code": code}
+            write_json(self.config_path, self.config)  # so it also works while the main computer is off
+        self.shop, self.online, self.problem = shop, True, ""
+
+    def check_exit(self, code):
+        with self.lock:
+            if self.sending and self.sending["state"] == "sending":
+                raise HttpError(409, "שליחה בעיצומה, נסו שוב בעוד רגע")
+            wanted = self.config.get("exit_code")
+            if not wanted:  # not connected yet: nothing to protect
+                return
+            if time.monotonic() < self.locked_until:
+                raise HttpError(429, "יותר מדי ניסיונות. נסו שוב בעוד דקה")
+            if not hmac.compare_digest(str(code or "").encode(), wanted.encode()):
+                self.wrong_codes += 1
+                if self.wrong_codes >= 5:
+                    self.wrong_codes, self.locked_until = 0, time.monotonic() + 60
+                raise HttpError(403, "קוד שגוי")
+            self.wrong_codes = 0
 
     def poll_main(self):
         while True:
@@ -176,7 +204,8 @@ class Station:
         except ConnectionError as e:
             raise HttpError(502, str(e)) from e
         write_json(self.config_path, config)
-        self.config, self.shop, self.online = config, shop, True
+        self.config = config
+        self.accept(shop)
 
     def state(self):
         drives = self.drives.now()
@@ -186,7 +215,7 @@ class Station:
             return {"configured": bool(self.config), "station": self.config.get("station"),
                     "online": self.online, "problem": self.problem, "shop": self.shop, "session": self.session,
                     "drives": [{"id": k, "label": d["label"], "path": d["path"]} for k, d in drives.items()],
-                    "drive": self.drive, "present": self.drive in drives, "scanned": self.scanned,
+                    "drive": self.drive, "exit_needs_code": bool(self.config.get("exit_code")), "present": self.drive in drives, "scanned": self.scanned,
                     "count": len(self.files), "sending": self.sending}
 
     def open(self, drive_id):
@@ -344,6 +373,11 @@ class StationHandler(Handler):
                 return self.send_json({"session": st.open(body.get("drive"))})
             elif path == "/api/send":
                 st.send(body)
+            elif path == "/api/exit":
+                st.check_exit(body.get("code"))
+                self.send_json({"ok": True})
+                threading.Thread(target=st.quit, daemon=True).start()
+                return
             elif path == "/api/reset":
                 with st.lock:
                     if st.sending and st.sending["state"] == "sending":
@@ -386,6 +420,13 @@ def main():
         sys.exit(0)
     server = make_server(data, a.port, a.card)
     log.info("station ready: %s", url)
+    def leave():
+        log.info("closed by staff")
+        time.sleep(0.3)  # let the page receive its answer
+        if profile:
+            close_kiosk(profile)
+        os._exit(0)
+    server.RequestHandlerClass.st.quit = leave
     if not a.no_browser:
         open_url(url, profile)
     server.serve_forever()

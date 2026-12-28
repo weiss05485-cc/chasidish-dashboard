@@ -162,6 +162,26 @@ class Flow(unittest.TestCase):
         self.assertEqual(path.parent, (self.shop.orders / made["id"] / "files").resolve())
         self.assertEqual(call(f"{self.m}/api/station/orders/{made['id']}/commit", {}, key)[0], 409)
 
+    def test_staff_exit(self):
+        st = self.station.RequestHandlerClass.st
+        left = threading.Event()
+        st.quit = left.set
+        self.connect()
+        call(self.m + "/api/settings", {**self.shop.settings, "exit_code": "2468"})
+        self.assertEqual(call(self.m + "/api/settings", {**self.shop.settings, "exit_code": "12"})[0], 400)
+        st.refresh()
+        state = call(self.s + "/api/state")[1]
+        self.assertTrue(state["exit_needs_code"])
+        self.assertNotIn("2468", json.dumps(state))
+        self.assertEqual(json.loads(st.config_path.read_text("utf-8"))["exit_code"], "2468")
+        for _ in range(5):
+            self.assertEqual(call(self.s + "/api/exit", {"code": "1111"})[0], 403)
+        self.assertEqual(call(self.s + "/api/exit", {"code": "2468"})[0], 429)
+        self.assertFalse(left.is_set())
+        st.locked_until = 0
+        self.assertEqual(call(self.s + "/api/exit", {"code": "2468"})[0], 200)
+        self.assertTrue(left.wait(5))
+
     def test_crop(self):
         self.connect()
         session, files = self.scan()
@@ -250,6 +270,24 @@ class Rendering(unittest.TestCase):
             Path(d, "מסמך.txt").write_text("שלום", "utf-8")
             pdf = media.office_to_pdf(Path(d, "מסמך.txt"), Path(d, "out", "0.pdf"))
             self.assertEqual(media.pdf_page_count(pdf), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_windows_kiosk_window_closes(self):
+        import subprocess
+        import web_common
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            profile = Path(d).resolve() / "browser"
+
+            def running():
+                out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                    "(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\").CommandLine"],
+                    capture_output=True, text=True).stdout
+                return str(profile) in out
+            web_common.open_url("about:blank", profile)
+            wait(running)
+            time.sleep(3)
+            web_common.close_kiosk(profile)
+            wait(lambda: not running(), 15)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def test_windows_printer_and_drives(self):

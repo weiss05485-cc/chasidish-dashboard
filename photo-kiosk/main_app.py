@@ -88,6 +88,8 @@ class Shop:
         self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
         if not self.settings.get("key"):
             self.settings["key"] = secrets.token_hex(4).upper()
+        if not self.settings.get("exit_code"):  # lets staff close a station's full screen
+            self.settings["exit_code"] = f"{secrets.randbelow(10000):04d}"
         if not self.settings.get("phone_key"):  # printed on the public QR: only allows sending orders
             self.settings["phone_key"] = secrets.token_urlsafe(9)
         self.save_settings()
@@ -349,7 +351,10 @@ class Shop:
                              "w_mm": number(p.get("w_mm"), 20, 2000), "h_mm": number(p.get("h_mm"), 20, 2000),
                              "price": number(p.get("price") or 0, 0, 100000), "gray": bool(p.get("gray")),
                              "printer": text(p.get("printer"), 200), "paper": text(p.get("paper"), 100)})
-        new = {"shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
+        exit_code = text(body.get("exit_code", self.settings["exit_code"]), 20)
+        if not re.fullmatch(r"[0-9]{4,8}", exit_code):
+            raise HttpError(400, "קוד היציאה צריך להיות 4 עד 8 ספרות")
+        new = {"exit_code": exit_code, "shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
                "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
                "phone_enabled": bool(body.get("phone_enabled")), "wifi_name": text(body.get("wifi_name"), 32),
                "wifi_password": text(body.get("wifi_password"), 63), "products": products}
@@ -419,7 +424,7 @@ class MainHandler(Handler):
             keep = ("id", "name", "kind", "price", "w_mm", "h_mm")
             return self.send_json({"shop": s["shop"], "currency": s["currency"],
                                    # the address this station really reached us on, so phones can too
-                                   **({} if phone else {"phone": phone_info(
+                                   **({} if phone else {"exit_code": s["exit_code"], "phone": phone_info(
                                        s, f"{self.connection.getsockname()[0]}:{self.server.server_port}")}),
                                    "products": [{k: p[k] for k in keep} for p in s["products"]]})
         if method == "POST" and path == "orders":
