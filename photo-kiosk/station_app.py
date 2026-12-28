@@ -343,6 +343,8 @@ class StationHandler(Handler):
         if method == "GET":
             if path == "/":
                 return self.send_page("station.html")
+            if path == "/logo.png":
+                return self.send_page("logo.png")
             if path == "/api/state":
                 return self.send_json(st.state())
             if path == "/api/files":

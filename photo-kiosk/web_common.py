@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_page(self, name):
         ctype = mimetypes.guess_type(name)[0] or "text/html"
+        if ctype.startswith("image/"):
+            return self.send_bytes((WEB / name).read_bytes(), ctype, cache=True)
         self.send_bytes((WEB / name).read_bytes(), f"{ctype}; charset=utf-8")
 
     def require_local(self):

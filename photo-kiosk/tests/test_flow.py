@@ -249,6 +249,8 @@ class Flow(unittest.TestCase):
                 "lines": [{"file": 0, "product": "10x15", "copies": 2}]}
         self.assertEqual(call(f"{self.m}/p/{phone['X-Key']}")[0], 200)
         self.assertEqual(call(self.m + "/p/wrong")[0], 403)
+        self.assertEqual(call(self.m + "/logo.png", headers={"Host": "192.168.1.10:8377"})[0], 200)
+        self.assertEqual(call(self.s + "/logo.png")[0], 200)
         self.assertEqual(call(api + "config", headers={"X-Key": "wrong"})[0], 403)
         self.assertNotIn("phone", call(api + "config", headers=phone)[1])
         self.assertEqual(call(self.m + "/api/station/config", headers=phone)[0], 401)  # QR key is not a station key

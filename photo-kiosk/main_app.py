@@ -40,7 +40,7 @@ def photo(pid, name, w, h):
 DEFAULTS = {
     "jpg_dir": "C:\\photo-jpg" if printing.IS_WINDOWS else "",
     "slip_printer": "", "slip_when": "arrive",  # arrive / printed / manual
-    "shop": "פוטו", "currency": "₪", "auto_print": False, "keep_days": 30,
+    "shop": "פוטו איכות", "currency": "₪", "auto_print": False, "keep_days": 30,
     "phone_enabled": True, "wifi_name": "", "wifi_password": "",
     "products": [
         photo("10x15", "10×15", 102, 152), photo("13x18", "13×18", 127, 178), photo("15x20", "15×20", 152, 203),
@@ -98,6 +98,8 @@ class Shop:
         self.lock = threading.RLock()
         self.jobs, self.slips = queue.Queue(), queue.Queue()
         self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
+        if self.settings["shop"] == "פוטו":  # the placeholder of earlier versions
+            self.settings["shop"] = DEFAULTS["shop"]
         if not self.settings.get("key"):
             self.settings["key"] = secrets.token_hex(4).upper()
         if not self.settings.get("exit_code"):  # lets staff close a station's full screen
@@ -424,7 +426,7 @@ class Shop:
         except OSError:
             raise HttpError(400, f"אי אפשר לשמור בתיקיית ה־JPG: {jpg_dir}") from None
         new = {"jpg_dir": str(jpg_dir), "slip_when": slip_when,
-               "slip_printer": text(body.get("slip_printer", self.settings["slip_printer"]), 200), "exit_code": exit_code, "shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
+               "slip_printer": text(body.get("slip_printer", self.settings["slip_printer"]), 200), "exit_code": exit_code, "shop": text(body.get("shop"), 60) or DEFAULTS["shop"], "currency": text(body.get("currency"), 5) or "₪",
                "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
                "phone_enabled": bool(body.get("phone_enabled")), "wifi_name": text(body.get("wifi_name"), 32),
                "wifi_password": text(body.get("wifi_password"), 63), "products": products}
@@ -476,6 +478,8 @@ class MainHandler(Handler):
                 raise HttpError(403, "הקוד אינו בתוקף, סרקו שוב את הקוד שבחנות")
             return self.send_page("phone.html") if page and method == "GET" else self.station(
                 method, path[len("/api/phone/"):], phone=True)
+        if method == "GET" and path == "/logo.png":  # also shown on customers' phones
+            return self.send_page("logo.png")
         self.require_local()
         self.admin(method, path, query)
 

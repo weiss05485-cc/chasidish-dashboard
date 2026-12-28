@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8"><title>שלט הזמנה מהטלפון</title>
-<style>body{font:22px/1.4 "Segoe UI",Arial,sans-serif;text-align:center;color:#16232e;margin:0;padding:12mm}h1{font-size:54px;line-height:1.1;margin:0 0 8mm}
+<style>body{font:22px/1.4 "Segoe UI",Arial,sans-serif;text-align:center;color:#16232e;margin:0;padding:0 0 12mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}header{background:#fff600;padding:10mm 0 7mm;margin-bottom:8mm}header img{width:105mm;height:auto;display:block;margin:0 auto 4mm}h1{font-size:54px;line-height:1.1;margin:0;color:#e10000}
 #codes{display:flex;justify-content:center;gap:14mm;flex-wrap:wrap}figure{margin:0;width:78mm}img{width:78mm;height:78mm}figcaption{font-size:24px}bdi{font-weight:700}
 button{font:inherit;padding:10px 30px;margin-top:10mm}@media print{button{display:none}}@page{size:A4;margin:0}</style></head><body>
-<h1>מדפיסים תמונות<br>ישר מהטלפון</h1><div id="codes"></div><p>סורקים, בוחרים תמונות, ומקבלים מספר הזמנה. בלי אפליקציה.</p><button onclick="print()">הדפסה</button>
+<header><img src="/logo.png" alt="פוטו איכות"><h1>מדפיסים תמונות<br>ישר מהטלפון</h1></header><div id="codes"></div><p>סורקים, בוחרים תמונות, ומקבלים מספר הזמנה. בלי אפליקציה.</p><button onclick="print()">הדפסה</button>
 <script>
 function el(t,p={},...k){const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
 fetch('/api/settings').then(r=>r.json()).then(s=>{const p=s.phone,box=document.getElementById('codes');if(!p){box.textContent='ההזמנה מהטלפון כבויה בהגדרות. הפעילו אותה ושמרו.';return}

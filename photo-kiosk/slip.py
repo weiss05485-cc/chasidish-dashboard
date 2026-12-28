@@ -5,6 +5,8 @@ from datetime import datetime
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
 
+from web_common import WEB
+
 FONTS = {True: ("arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"),
          False: ("arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf")}
 
@@ -40,7 +42,7 @@ def summary(order):
 def render(order, settings, width):
     """Black on white picture, exactly `width` px wide and as tall as needed."""
     u = width / 100
-    img = Image.new("L", (width, int(u * (190 + 9 * len(order["lines"])))), 255)
+    img = Image.new("L", (width, int(u * (225 + 9 * len(order["lines"])))), 255)
     d = ImageDraw.Draw(img)
     y = 2 * u
 
@@ -57,8 +59,11 @@ def render(order, settings, width):
         d.line((0, y, width, y), fill=0, width=max(1, int(u * 0.5)))
         y += 2.5 * u
 
-    put(settings["shop"], 50, 7, True, "ma")
-    y += 10 * u
+    with Image.open(WEB / "logo_slip.png") as logo:
+        w = int(46 * u)
+        logo = logo.convert("L").resize((w, w * logo.height // logo.width), Image.Resampling.LANCZOS)
+    img.paste(logo, ((width - w) // 2, int(y)))
+    y += logo.height + 4 * u
     put(f"הזמנה {order['number']}", 50, 15, True, "ma")
     y += 19 * u
     if order["name"]:
