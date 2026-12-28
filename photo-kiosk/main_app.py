@@ -19,6 +19,7 @@ import segno.helpers
 
 import media
 import printing
+import slip
 from web_common import (ROOT, Handler, HttpError, Server, log, open_url, read_json, setup_logging, write_json)
 
 PORT = 8377
@@ -32,13 +33,18 @@ def product(pid, name, kind, w, h, **extra):
             "printer": "", "paper": "", "gray": False, **extra}
 
 
+def photo(pid, name, w, h):
+    return product(pid, name, "photo", w, h, printer=printing.JPG)
+
+
 DEFAULTS = {
+    "jpg_dir": "C:\\photo-jpg" if printing.IS_WINDOWS else "",
+    "slip_printer": "", "slip_when": "arrive",  # arrive / printed / manual
     "shop": "פוטו", "currency": "₪", "auto_print": False, "keep_days": 30,
     "phone_enabled": True, "wifi_name": "", "wifi_password": "",
     "products": [
-        product("10x15", "10×15", "photo", 102, 152), product("13x18", "13×18", "photo", 127, 178),
-        product("15x20", "15×20", "photo", 152, 203), product("20x30", "20×30", "photo", 203, 305),
-        product("a4photo", "A4 תמונה", "photo", 210, 297),
+        photo("10x15", "10×15", 102, 152), photo("13x18", "13×18", 127, 178), photo("15x20", "15×20", 152, 203),
+        photo("20x30", "20×30", 203, 305), photo("a4photo", "A4 תמונה", 210, 297),
         product("a4bw", "A4 שחור־לבן", "doc", 210, 297, gray=True),
         product("a4color", "A4 צבע", "doc", 210, 297), product("a3color", "A3 צבע", "doc", 297, 420),
     ],
@@ -52,6 +58,12 @@ def text(value, limit):
 def safe_name(name):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(". ")[-100:]
     return name or "file"
+
+
+def ascii_name(name, fallback):
+    """File names the photo printer's software can surely read."""
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", str(name).replace("×", "x")).strip("_")[:40]
+    return name if re.search(r"[A-Za-z0-9]", name) else fallback
 
 
 def number(value, low, high, integer=False):
@@ -84,7 +96,7 @@ class Shop:
         self.data, self.orders = Path(data), Path(data, "orders")
         self.orders.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self.jobs = queue.Queue()
+        self.jobs, self.slips = queue.Queue(), queue.Queue()
         self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
         if not self.settings.get("key"):
             self.settings["key"] = secrets.token_hex(4).upper()
@@ -92,6 +104,8 @@ class Shop:
             self.settings["exit_code"] = f"{secrets.randbelow(10000):04d}"
         if not self.settings.get("phone_key"):  # printed on the public QR: only allows sending orders
             self.settings["phone_key"] = secrets.token_urlsafe(9)
+        if not self.settings["jpg_dir"]:
+            self.settings["jpg_dir"] = str((self.data / "jpg").resolve())
         self.save_settings()
         self.live = {}
         for d in sorted(self.orders.iterdir()):
@@ -107,6 +121,7 @@ class Shop:
                         if line["state"] in ("queued", "printing"):
                             line["state"], line["error"] = "error", "ההדפסה הופסקה באמצע, בדקו מה כבר יצא"
         threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.slip_worker, daemon=True).start()
         threading.Thread(target=self.cleaner, daemon=True).start()
         for o in self.live.values():
             if o["status"] != "uploading" and any(f["pages"] is None and not f["error"] for f in o["files"]):
@@ -280,8 +295,37 @@ class Shop:
                 return
             self.price(order)
             self.save(order)
+        if self.settings["slip_when"] == "arrive" and not order.get("slip"):
+            self.want_slip(order)
         if self.settings["auto_print"] and all(ln["state"] in ("pending", "manual") for ln in order["lines"]):
             self.enqueue(order)
+
+    def want_slip(self, order, asked=False):
+        if not self.settings["slip_printer"]:
+            if asked:
+                raise HttpError(400, "לא נבחרה מדפסת פתקים בהגדרות")
+            return
+        order["slip"] = {"state": "queued", "error": ""}
+        self.slips.put(order["id"])
+
+    def slip_worker(self):
+        while True:
+            order = self.live.get(self.slips.get())
+            if not order:
+                continue
+            try:
+                printing.print_slip(self.settings["slip_printer"], lambda w: slip.render(order, self.settings, w),
+                                    f"פתק הזמנה {order['number']}", self.data / "print_output")
+                order["slip"] = {"state": "printed", "error": ""}
+            except Exception as e:
+                log.exception("slip failed")
+                order["slip"] = {"state": "error", "error": str(e)}
+            with self.lock:
+                if order["id"] in self.live:
+                    self.save(order)
+
+    def export_dir(self, order):
+        return Path(self.settings["jpg_dir"]) / order["id"]
 
     def print_line(self, order, ln):
         ln["state"] = "printing"
@@ -300,8 +344,16 @@ class Shop:
                 crop = ln.get("crop")
                 pages = [lambda: media.crop_photo(media.open_photo(path), crop)]
                 fill = bool(crop) or order["fill"]  # a cropped picture already has the paper's shape
-            printing.print_pages(pages, p, ln["copies"], fill,
-                                 f"הזמנה {order['number']} - {order['files'][n]['name']}", self.data / "print_output")
+            ln["via"] = "jpg" if p["printer"] == printing.JPG else "printer"
+            if ln["via"] == "jpg":
+                folder = self.export_dir(order)
+                order["jpg"] = str(folder)
+                size = ascii_name(p["name"], f"{p['w_mm']:g}x{p['h_mm']:g}mm")
+                stem = ascii_name(Path(order["files"][n]["name"]).stem, "photo")
+                printing.export_jpg(pages, p, ln["copies"], fill, folder / size, f"{order['lines'].index(ln) + 1:03d}_{stem}")
+            else:
+                printing.print_pages(pages, p, ln["copies"], fill,
+                                     f"הזמנה {order['number']} - {order['files'][n]['name']}", self.data / "print_output")
             ln["state"], ln["error"] = "printed", ""
         except Exception as e:
             if not isinstance(e, media.MediaError):
@@ -312,6 +364,8 @@ class Shop:
                 return
             if order["status"] == "new" and all(x["state"] in ("printed", "manual") for x in order["lines"]):
                 order["status"] = "printed"
+                if self.settings["slip_when"] == "printed" and not order.get("slip"):
+                    self.want_slip(order)
             self.save(order)
 
     # --- housekeeping
@@ -321,6 +375,8 @@ class Shop:
                 raise HttpError(409, "ההזמנה בהדפסה כרגע")
             self.live.pop(order["id"], None)
             shutil.rmtree(self.orders / order["id"], ignore_errors=True)
+            if order.get("jpg") and Path(order["jpg"]).name == order["id"]:  # only the folder made for this order
+                shutil.rmtree(order["jpg"], ignore_errors=True)
 
     def cleaner(self):
         while True:
@@ -354,7 +410,21 @@ class Shop:
         exit_code = text(body.get("exit_code", self.settings["exit_code"]), 20)
         if not re.fullmatch(r"[0-9]{4,8}", exit_code):
             raise HttpError(400, "קוד היציאה צריך להיות 4 עד 8 ספרות")
-        new = {"exit_code": exit_code, "shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
+        slip_when = body.get("slip_when", self.settings["slip_when"])
+        if slip_when not in ("arrive", "printed", "manual"):
+            raise HttpError(400, "מועד הדפסת הפתק לא תקין")
+        jpg_dir = Path(text(body.get("jpg_dir"), 200) or self.settings["jpg_dir"])
+        try:
+            if not jpg_dir.is_absolute():
+                raise OSError
+            jpg_dir.mkdir(parents=True, exist_ok=True)
+            probe = jpg_dir / ".check"
+            probe.write_bytes(b"")
+            probe.unlink()
+        except OSError:
+            raise HttpError(400, f"אי אפשר לשמור בתיקיית ה־JPG: {jpg_dir}") from None
+        new = {"jpg_dir": str(jpg_dir), "slip_when": slip_when,
+               "slip_printer": text(body.get("slip_printer", self.settings["slip_printer"]), 200), "exit_code": exit_code, "shop": text(body.get("shop"), 60) or "פוטו", "currency": text(body.get("currency"), 5) or "₪",
                "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
                "phone_enabled": bool(body.get("phone_enabled")), "wifi_name": text(body.get("wifi_name"), 32),
                "wifi_password": text(body.get("wifi_password"), 63), "products": products}
@@ -488,7 +558,7 @@ class MainHandler(Handler):
             if path == "/api/settings":
                 shop.update_settings(body)
                 return self.send_json({"ok": True})
-            m = re.fullmatch(r"/api/orders/([\d-]+)/(print|status|delete|folder)", path)
+            m = re.fullmatch(r"/api/orders/([\d-]+)/(print|status|delete|folder|slip)", path)
             if m:
                 order = shop.get(m[1])
                 if m[2] == "print":
@@ -503,8 +573,14 @@ class MainHandler(Handler):
                         shop.save(order)
                 elif m[2] == "delete":
                     shop.delete(order)
+                elif m[2] == "slip":
+                    shop.want_slip(order, asked=True)
                 elif hasattr(os, "startfile"):  # opens the folder only, never a customer's file
-                    os.startfile(shop.orders / order["id"] / "files")
+                    folder = Path(order["jpg"]) if body.get("jpg") and order.get("jpg") else \
+                        shop.orders / order["id"] / "files"
+                    if not folder.is_dir():
+                        raise HttpError(404, "התיקייה כבר לא קיימת")
+                    os.startfile(folder)
                 return self.send_json({"ok": True})
         raise HttpError(404, "לא נמצא")
 

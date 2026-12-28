@@ -1,0 +1,89 @@
+"""The small receipt-printer slip that is attached to the customer's bag."""
+import re
+from datetime import datetime
+
+from bidi.algorithm import get_display
+from PIL import Image, ImageDraw, ImageFont
+
+FONTS = {True: ("arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"),
+         False: ("arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf")}
+
+
+def _font(size, bold):
+    for name in FONTS[bold]:
+        try:
+            # BASIC: the text is put in visual order by python-bidi, so the font engine must not reorder it again
+            return ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.BASIC)
+        except OSError:
+            continue
+    raise RuntimeError("no Hebrew font found")
+
+
+def visual(text):
+    """Order for drawing left to right. A latin x between the numbers keeps 10×15 from turning into 15×10."""
+    text = re.sub(r"(?<=\d)\s*[×*]\s*(?=\d)", "x", text)
+    return re.sub(r"(?<=\d)x(?=\d)", "×", get_display(text, base_dir="R"))
+
+
+def summary(order):
+    """[(size name, prints)] plus the number of files that need manual handling."""
+    sizes, manual = {}, 0
+    for ln in order["lines"]:
+        if ln["state"] == "manual":
+            manual += 1
+        else:
+            pages = order["files"][ln["file"]]["pages"] or 1
+            sizes[ln["product_name"]] = sizes.get(ln["product_name"], 0) + ln["copies"] * pages
+    return list(sizes.items()), manual
+
+
+def render(order, settings, width):
+    """Black on white picture, exactly `width` px wide and as tall as needed."""
+    u = width / 100
+    img = Image.new("L", (width, int(u * (190 + 9 * len(order["lines"])))), 255)
+    d = ImageDraw.Draw(img)
+    y = 2 * u
+
+    def put(text, x, size, bold=False, anchor="ra", limit=98):
+        text = str(text)
+        font = _font(max(8, int(size * u)), bold)
+        while len(text) > 1 and font.getlength(visual(text)) > limit * u:
+            text = text[:-2] + "…"
+        d.text((x * u, y), visual(text), fill=0, font=font, anchor=anchor)
+
+    def rule():
+        nonlocal y
+        y += 1.5 * u
+        d.line((0, y, width, y), fill=0, width=max(1, int(u * 0.5)))
+        y += 2.5 * u
+
+    put(settings["shop"], 50, 7, True, "ma")
+    y += 10 * u
+    put(f"הזמנה {order['number']}", 50, 15, True, "ma")
+    y += 19 * u
+    if order["name"]:
+        put(order["name"], 50, 9, True, "ma")
+        y += 12 * u
+    if order["phone"]:
+        put(order["phone"], 50, 9, True, "ma")
+        y += 11 * u
+    put(f"{datetime.fromisoformat(order['created']):%d/%m/%Y %H:%M} · {order['station']}", 50, 5, False, "ma")
+    y += 7 * u
+    rule()
+    sizes, manual = summary(order)
+    for name, count in sizes:
+        put(name, 99, 7.5, True, limit=72)
+        put(count, 1, 7.5, True, "la", 25)
+        y += 10 * u
+    if manual:
+        put("קבצים לטיפול ידני", 99, 6, limit=72)
+        put(manual, 1, 7, True, "la", 25)
+        y += 9 * u
+    rule()
+    put('סה"כ הדפסות', 99, 7, limit=72)
+    put(sum(c for _, c in sizes), 1, 7.5, True, "la", 25)
+    y += 10 * u
+    put("לתשלום", 99, 7, limit=55)
+    put(f"{order['total']:g} {settings['currency']}" if order["total"] is not None else "בדלפק", 1, 7.5, True, "la", 45)
+    y += 14 * u
+    return img.crop((0, 0, width, int(y))).point(lambda v: 255 if v > 150 else 0)

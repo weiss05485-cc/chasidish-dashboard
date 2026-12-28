@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import main_app
 import media
 import printing
+import slip
 import station_app
 
 
@@ -76,6 +77,9 @@ class Flow(unittest.TestCase):
         self.main, self.m = self.serve(main_app.make_server(self.dir / "main", 0, "127.0.0.1"))
         self.station, self.s = self.serve(station_app.make_server(self.dir / "st", 0, [str(self.card)]))
         self.shop = self.main.RequestHandlerClass.shop
+        self.shop.settings["jpg_dir"] = str(self.dir / "jpg")
+        for p in self.shop.settings["products"]:
+            p["printer"] = ""
 
     def serve(self, server):
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -161,6 +165,44 @@ class Flow(unittest.TestCase):
         path = self.shop.file_path(self.shop.get(made["id"]), 0).resolve()
         self.assertEqual(path.parent, (self.shop.orders / made["id"] / "files").resolve())
         self.assertEqual(call(f"{self.m}/api/station/orders/{made['id']}/commit", {}, key)[0], 409)
+
+    def test_every_type_becomes_jpg_and_slip(self):
+        self.connect()
+        slips = []
+        with mock.patch.object(printing, "print_slip", lambda printer, render, *a: slips.append(render(576))):
+            settings = {**self.shop.settings, "slip_printer": "קופה", "jpg_dir": str(self.dir / "out")}
+            settings["products"] = [{**p, "printer": printing.JPG} for p in settings["products"]]
+            self.assertEqual(call(self.m + "/api/settings", settings)[0], 200)
+            self.assertEqual(call(self.m + "/api/settings", {**settings, "jpg_dir": "relative"})[0], 400)
+            session, files = self.scan()
+            names = ["תמונה 1.JPG", "a.png", "b.tif", "c.webp", *(["d.heic"] if media.pillow_heif else [])]
+            self.order([*({"file": files[n], "product": "10x15", "copies": 1} for n in names),
+                        {"file": files["a.png"], "product": "13x18", "copies": 2},
+                        {"file": files["doc.pdf"], "product": "a4bw", "copies": 1}], session)
+            wait(lambda: slips)  # as soon as the customer has closed the order
+            o = call(self.m + "/api/orders")[1][0]
+            self.assertEqual(o["lines"][0]["state"], "pending")
+            call(f"{self.m}/api/orders/{o['id']}/print", {})
+            wait(lambda: call(self.m + "/api/orders")[1][0]["status"] == "printed")
+            call(f"{self.m}/api/orders/{o['id']}/slip", {})
+            wait(lambda: len(slips) == 2)
+        out = self.dir / "out" / o["id"]
+        made = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.*"))
+        self.assertEqual(len(made), len(names) + 2 + 2)
+        self.assertTrue(all(n.endswith(".jpg") and n.isascii() for n in made), made)
+        self.assertEqual(self.printed, [])
+        for n in made:
+            with Image.open(out / n) as im:
+                self.assertEqual((im.format, im.mode, im.info["dpi"]), ("JPEG", "RGB", (300, 300)))
+        with Image.open(out / "10x15" / "001_1.jpg") as im:
+            self.assertEqual(im.size, (1205, 1795))   # upright photo stays upright
+        with Image.open(out / "10x15" / "002_a.jpg") as im:
+            self.assertEqual(im.size, (1795, 1205))
+        self.assertEqual(slips[0].width, 576)
+        self.assertEqual(slip.summary(o)[0], [("10×15", len(names)), ("13×18", 2), ("A4 שחור־לבן", 2)])
+        call(f"{self.m}/api/orders/{o['id']}/delete", {})
+        self.assertFalse(out.exists())
+        self.assertTrue(out.parent.exists())
 
     def test_staff_exit(self):
         st = self.station.RequestHandlerClass.st
@@ -259,6 +301,10 @@ class Rendering(unittest.TestCase):
         self.assertAlmostEqual(x, (2480 - w) / 2, delta=1)
         self.assertEqual(printing.place(a4, (210, 297), (300, 300)), a4)
 
+    def test_slip_text_order(self):
+        self.assertEqual(slip.visual("10×15"), "10×15")
+        self.assertEqual(slip.visual("הזמנה 12"), "12 הנמזה")
+
     def test_16_bit_scan_is_not_white(self):
         with tempfile.TemporaryDirectory() as d:
             Image.new("I;16", (50, 50), 32768).save(Path(d, "s.tif"))
@@ -313,6 +359,11 @@ class Rendering(unittest.TestCase):
             self.assertEqual(media.pdf_page_count(out), 2)
             page = media.pdf_page(out, 0, 1000)
             self.assertAlmostEqual(page.height / page.width, 297 / 210, delta=0.02)
+            out2 = Path(d, "slip.pdf")
+            out = out2
+            with mock.patch.object(win32ui, "CreateDCFromHandle", ToFile):
+                printing.print_slip(name, lambda w: Image.new("L", (w, w), 0), "פתק", d)
+            wait(lambda: out2.exists() and out2.stat().st_size > 0)
             r, g, b = page.getpixel((page.width // 2, page.height // 2))
             self.assertTrue(r > 200 and g < 60 and b < 60, (r, g, b))
 

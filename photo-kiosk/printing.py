@@ -1,11 +1,16 @@
 """Printer access. On Windows uses the installed drivers; elsewhere writes files (for tests)."""
+import os
 import sys
 import time
 from pathlib import Path
 
+from PIL import ImageCms
+
 import media
 
 MAX_DPI = 360  # beyond this the driver upsamples; keeps memory sane on 2400-dpi devices
+JPG = "@jpg"   # a product whose "printer" is this is written as JPG files instead
+SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 IS_WINDOWS = sys.platform == "win32"
 
 if IS_WINDOWS:
@@ -38,6 +43,55 @@ def _sheets(pages, area, dpi, product, fill):
         if product.get("gray"):
             img = img.convert("L").convert("RGB")
         yield (x, y, w, h), img
+
+
+def export_jpg(pages, product, copies, fill, folder, stem):
+    """Ready-to-print JPGs (exact size, 300 dpi, sRGB), one file per copy, for the photo printer's own software."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        short, long = sorted(round(product[k] / 25.4 * 300) for k in ("w_mm", "h_mm"))
+        for n, load in enumerate(pages, 1):
+            img = load()
+            img = media.compose(img, *((long, short) if img.width > img.height else (short, long)), fill)
+            if product.get("gray"):
+                img = img.convert("L").convert("RGB")
+            for c in range(1, copies + 1):
+                name = stem + (f"_p{n}" if len(pages) > 1 else "") + (f"_{c}" if copies > 1 else "")
+                part = folder / f"{name}.part"  # renamed when complete, so a watching program never sees half a file
+                img.save(part, "JPEG", quality=95, subsampling=0, dpi=(300, 300), icc_profile=SRGB)
+                os.replace(part, folder / f"{name}.jpg")
+    except OSError as e:
+        raise media.MediaError(f"לא ניתן לשמור בתיקיית ה־JPG: {folder}") from e
+
+
+def print_slip(printer, render, title, out_dir):
+    """`render(width_px)` gives the receipt picture for the roll's printable width."""
+    if not IS_WINDOWS:
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        render(576).save(Path(out_dir) / f"slip_{time.time_ns()}.png")
+        return
+    try:
+        dc = _open_dc(printer, "")
+        try:
+            width, page = dc.GetDeviceCaps(win32con.HORZRES), dc.GetDeviceCaps(win32con.VERTRES)
+            # On an ordinary A4 printer keep the slip receipt-sized.
+            width = min(width, int(dc.GetDeviceCaps(win32con.LOGPIXELSX) * 80 / 25.4))
+            img = render(width).convert("RGB")
+            dc.StartDoc(title)
+            try:
+                for top in range(0, img.height, page):
+                    piece = img.crop((0, top, width, min(img.height, top + page)))
+                    dc.StartPage()
+                    ImageWin.Dib(piece).draw(dc.GetHandleOutput(), (0, 0, piece.width, piece.height))
+                    dc.EndPage()
+            except BaseException:
+                dc.AbortDoc()
+                raise
+            dc.EndDoc()
+        finally:
+            dc.DeleteDC()
+    except (pywintypes.error, win32ui.error) as e:
+        raise media.MediaError(f"שגיאת מדפסת פתקים: {e.args[-1] if e.args else e}") from e
 
 
 def _devmode(handle, name):
@@ -87,23 +141,26 @@ def print_pages(pages, product, copies, fill, title, out_dir):
         raise media.MediaError(f"שגיאת מדפסת: {e.args[-1] if e.args else e}") from e
 
 
-def _print_windows(pages, product, copies, fill, title):
-    name = product.get("printer") or win32print.GetDefaultPrinter()
+def _open_dc(name, paper):
     handle = win32print.OpenPrinter(name)
     try:
         dm = _devmode(handle, name)
-        if product.get("paper"):
-            paper_id = _papers(name).get(product["paper"])
+        if paper:
+            paper_id = _papers(name).get(paper)
             if paper_id is None:
-                raise media.MediaError(f"הנייר '{product['paper']}' לא קיים במדפסת {name}")
+                raise media.MediaError(f"הנייר '{paper}' לא קיים במדפסת {name}")
             dm.PaperSize = paper_id
             # A stale custom width/length would override the chosen paper.
             dm.Fields = (dm.Fields | win32con.DM_PAPERSIZE) & ~(win32con.DM_PAPERWIDTH | win32con.DM_PAPERLENGTH)
         dm.Copies = 1  # copies are sent as pages: works on every driver
         win32print.DocumentProperties(0, handle, name, dm, dm, win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER)
-        dc = win32ui.CreateDCFromHandle(win32gui.CreateDC("WINSPOOL", name, dm))
+        return win32ui.CreateDCFromHandle(win32gui.CreateDC("WINSPOOL", name, dm))
     finally:
         win32print.ClosePrinter(handle)
+
+
+def _print_windows(pages, product, copies, fill, title):
+    dc = _open_dc(product.get("printer") or win32print.GetDefaultPrinter(), product.get("paper"))
     try:
         caps = dc.GetDeviceCaps
         dpi = caps(win32con.LOGPIXELSX), caps(win32con.LOGPIXELSY)
