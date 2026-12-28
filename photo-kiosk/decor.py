@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from web_common import ROOT
 
-# --- fonts: every .ttf / .otf in the "fonts" folder next to the program, then a few that come with Windows
+# --- fonts: every .ttf / .otf in the "fonts" folder next to the program (free fonts from Google Fonts, licences
+# in fonts/licenses). A few that come with Windows are the fallback when that folder is empty.
 FONT_DIR = ROOT / "fonts"
 FONT_NAMES = {"secularone": "סקולר", "suezone": "סואץ", "rubik": "רוביק", "heebo": "היבו", "frankruhllibre": "פרנק ריהל",
               "davidlibre": "דוד", "amaticsc": "אמטיק", "varelaround": "וארלה", "karantina": "קרנטינה", "alef": "אלף",
@@ -46,7 +47,7 @@ def fonts():
                     key = re.sub(r"[^a-z]", "", (family or p.stem).lower())
                     found.append({"id": fid, "name": FONT_NAMES.get(key, family or p.stem), "path": str(p)})
             folder = Path(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-            for stem, name in WINDOWS_FONTS:
+            for stem, name in () if found else WINDOWS_FONTS:  # only when the fonts folder is empty
                 if (folder / f"{stem}.ttf").is_file() and stem not in seen:
                     found.append({"id": stem, "name": name, "path": str(folder / f"{stem}.ttf")})
             _fonts.update(sig=sig, list=found)
@@ -59,9 +60,16 @@ def _font(font_id, size):
     if pick:
         try:
             # BASIC: python-bidi already puts the letters in drawing order
-            return ImageFont.truetype(pick["path"], size, layout_engine=ImageFont.Layout.BASIC)
+            font = ImageFont.truetype(pick["path"], size, layout_engine=ImageFont.Layout.BASIC)
         except OSError:
+            return ImageFont.load_default(size)
+        try:  # a font file with every weight inside: thin letters get lost on a photo, so take a bold one
+            axes = font.get_variation_axes()
+            font.set_variation_by_axes([min(700, a["maximum"]) if a.get("name") in ("Weight", b"Weight") else a["default"]
+                                        for a in axes])
+        except (OSError, AttributeError, KeyError):
             pass
+        return font
     return ImageFont.load_default(size)
 
 
