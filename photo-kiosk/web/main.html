@@ -35,9 +35,17 @@ header img{height:52px;display:block}#msg:not(:empty){background:var(--warn-soft
   <div class="row"><label>שם רשת ה־Wi-Fi <input id="wifi_name" dir="ltr"></label><label>סיסמת ה־Wi-Fi <input id="wifi_password" dir="ltr" autocomplete="off"></label><button id="poster">שלט להדפסה</button></div>
   <p>הטלפון חייב להיות מחובר לרשת של המחשב הראשי. אם ממלאים שם רשת, הסיסמה תוצג לכל הלקוחות על המסך ובשלט.</p></section>
  <section><h2>קובצי JPG לתוכנת המדפסת</h2><p>כל קובץ שהלקוח שולח הופך ל־JPG בגודל ובחיתוך שנבחרו. בתוכנת המדפסת פותחים את התיקייה הזאת:</p>
-  <div class="row"><label>תיקייה <input id="jpg_dir" dir="ltr" size="38"></label><button id="allJpg">כל גודלי התמונות לתיקיית JPG</button></div></section>
+  <p>גם PDF, Word, Excel, PowerPoint, Illustrator ו־RAW הופכים ל־JPG, קובץ לכל עמוד ולכל עותק. תמונות נשמרות בתיקייה לפי גודל וסוג נייר, למשל <bdi dir="ltr">10x15_matte</bdi>.</p>
+  <div class="row"><label>תיקייה <input id="jpg_dir" dir="ltr" size="38"></label><button id="allJpg">כל הגדלים, גם מסמכים, לתיקיית JPG</button></div></section>
+ <section><h2>הזמנות</h2><div class="row"><label>מספר ההזמנה הבא <input id="next_number" type="number" min="1" style="width:120px"></label>
+  <span>מספר אחד רץ לכל העמדות, ולא מתחיל מחדש כל יום. אפשר להמשיך מהמספר של התוכנה הקודמת.</span></div>
+  <p><label>לפני בחירת התמונות הלקוח מקליד <select id="details"><option value="both">שם וטלפון (חובה)</option><option value="one">שם או טלפון</option><option value="none">בלי פרטים</option></select></label></p></section>
+ <section><h2>סוגי נייר</h2><p>הלקוח בוחר אחד מהם להזמנה כולה. השם באנגלית הוא שם התיקייה בתיקיית ה־JPG. עם סוג נייר אחד בלבד הלקוח לא נשאל.</p>
+  <table><thead><tr><th>שם<th>באנגלית<th></tr></thead><tbody id="paperRows"></tbody></table><p><button id="addPaper">הוספת סוג נייר</button></p></section>
  <section><h2>פתק לשקית (מדפסת חשבוניות)</h2><div class="row"><label>מדפסת <select id="slip_printer"></select></label>
-  <label>מתי להדפיס <select id="slip_when"><option value="arrive">מיד כשהלקוח סוגר הזמנה</option><option value="printed">אחרי שהתמונות הודפסו</option><option value="manual">רק בלחיצה על "הדפסת פתק"</option></select></label></div></section>
+  <label>עותקים <select id="slip_copies"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+  <label>מתי להדפיס <select id="slip_when"><option value="arrive">מיד כשהלקוח סוגר הזמנה</option><option value="printed">אחרי שהתמונות הודפסו</option><option value="manual">רק בלחיצה על "הדפסת פתק"</option></select></label></div>
+  <p><label>הודעה בתחתית הפתק (מבצע, שעות פתיחה...) <input id="slip_note" maxlength="120" size="60"></label></p></section>
  <section><h2>יציאה מהעמדה</h2><div class="row"><label>קוד יציאה <input id="exit_code" dir="ltr" inputmode="numeric" maxlength="8" size="8"></label><span>בעמדה לוחצים "לצוות החנות" בפינה ומקלידים את הקוד. שינוי מתעדכן בעמדות תוך כמה שניות.</span></div></section>
  <section><h2>כללי</h2><div class="row"><label>שם החנות <input id="shop"></label><label>מטבע <input id="currency" size="3"></label>
   <label>מחיקת הזמנות שנמסרו אחרי <input id="keep_days" type="number" min="0" style="width:80px"> ימים (0 = לא למחוק)</label></div>
@@ -51,6 +59,7 @@ header img{height:52px;display:block}#msg:not(:empty){background:var(--warn-soft
 <script>
 const $=id=>document.getElementById(id),ST={pending:'ממתין',queued:'בתור',printing:'מודפס כעת',printed:'הודפס',error:'שגיאה',manual:'לטיפול ידני'};
 let orders=[],filter='new',cur=null,known=null,audio=null,sig='',C=null,paperCache={};
+const BORDERS={none:'ללא מסגרת',white:'מסגרת לבנה',line:'מסגרת לבנה וקו שחור'};
 const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069'); // keep 10×15 from flipping in Hebrew text
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'X-App':'1','Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw new Error(d.error||'שגיאה');return d}
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
@@ -74,24 +83,26 @@ function draw(){
   const status=(s,t)=>el('button',{textContent:t,onclick:act(()=>api(`/api/orders/${o.id}/status`,{status:s}))});
   const post=a=>api(`/api/orders/${o.id}/${a}`,{});
   $('detail').replaceChildren(el('h2',{textContent:`הזמנה ${o.number} · ${o.name||''} ${o.phone||''}`}),
-   el('div',{className:'meta',textContent:Object.entries(by).map(([k,v])=>`${dims(k)}: ${v}`).join(' · ')+(o.total!=null?` · לתשלום ${o.total}`:'')+(o.fill?' · מילוי נייר':' · שוליים לבנים')}),
+   el('div',{className:'meta',textContent:Object.entries(by).map(([k,v])=>`${dims(k)}: ${v}`).join(' · ')+(o.total!=null?` · לתשלום ${o.total}`:'')}),
+   el('div',{className:'meta',style:'font-weight:600;color:var(--ink)',textContent:[o.paper&&'נייר '+o.paper,o.fill?'מילוי הנייר':'תמונה שלמה (FIT)',BORDERS[o.border||'none'],o.edited&&'בוצעה עריכה'].filter(Boolean).join(' · ')}),
    el('div',{className:'row'},el('button',{className:'go',textContent:left?`הדפסת ${left} פריטים`:'הכול נשלח להדפסה',disabled:!left,onclick:act(()=>post('print'))}),
      o.status!=='done'?status('done','נמסר ללקוח'):status('printed','החזרה להודפסו'),...(o.jpg?[el('button',{textContent:'תיקיית JPG',onclick:act(()=>api(`/api/orders/${o.id}/folder`,{jpg:true}))})]:[]),el('button',{textContent:'הקבצים המקוריים',onclick:act(()=>post('folder'))}),el('button',{textContent:o.slip?.state==='printed'?'הדפסת פתק שוב':'הדפסת פתק',disabled:o.slip?.state==='queued',onclick:act(()=>post('slip'))}),
      el('button',{textContent:'מחיקה',onclick:act(async()=>{if(confirm(`למחוק את הזמנה ${o.number} וכל הקבצים שלה?`)){await post('delete');cur=null}})})),
    ...(o.slip?.state==='error'?[el('p',{className:'error',textContent:'הפתק לא הודפס: '+o.slip.error})]:[]),
    el('div',{id:'lines'},...o.lines.map((l,i)=>{const f=o.files[l.file],pic=el('div',{className:'p'}),ext=f.name.split('.').pop().toUpperCase();
      if(f.kind!=='other'){const im=el('img',{loading:'lazy',alt:f.name,src:`/api/orders/${o.id}/thumb/${l.file}?line=${i}`,onclick:()=>{$('big').firstChild.src=`/api/orders/${o.id}/thumb/${l.file}?big=1&line=${i}`;$('big').hidden=false}});im.onerror=()=>pic.replaceChildren(ext);pic.append(im)}else pic.append(ext);
-     return el('div',{className:'l'},pic,el('div',{className:'t'},el('div',{className:'n',textContent:f.name}),el('div',{textContent:`${dims(l.product_name)} × ${l.copies}`+(f.kind==='doc'&&f.pages?` (${f.pages} עמ׳)`:'')+(l.crop?' · חיתוך לקוח':'')}),
+     return el('div',{className:'l'},pic,el('div',{className:'t'},el('div',{className:'n',textContent:f.name}),el('div',{textContent:`${dims(l.product_name)} × ${l.copies}`+(f.kind==='doc'&&f.pages?` (${f.pages} עמ׳)`:'')+(l.crop?' · חיתוך לקוח':'')+(f.edit?' · ערוכה':'')}),
        el('div',{className:'st '+l.state,textContent:(l.state==='printed'&&l.via==='jpg'?'JPG מוכן':ST[l.state])+(l.error||f.error?': '+(l.error||f.error):'')}),
        ...(l.state==='manual'?[]:[el('button',{textContent:l.state==='printed'?'הדפסה חוזרת':'הדפסה',disabled:['queued','printing'].includes(l.state),onclick:act(async()=>{if(l.state!=='printed'||confirm('הפריט כבר הודפס. להדפיס שוב?'))await api(`/api/orders/${o.id}/print`,{lines:[i]})})})])))})));
   $('detail').scrollTop=top}
 document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;cur=null;settings(false);poll()});
 $('big').onclick=()=>$('big').hidden=true;
 function settings(on){$('settings').hidden=!on;$('board').hidden=on}
-$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;$('phone_enabled').checked=C.phone_enabled;for(const k of ['shop','currency','keep_days','wifi_name','wifi_password','exit_code','jpg_dir','slip_when'])$(k).value=C[k];$('auto_print').checked=C.auto_print;
+$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;$('phone_enabled').checked=C.phone_enabled;for(const k of ['shop','currency','keep_days','wifi_name','wifi_password','exit_code','jpg_dir','slip_when','slip_copies','slip_note','details','next_number'])$(k).value=C[k];$('next_number').dataset.was=C.next_number;
+  $('paperRows').replaceChildren(...C.papers.map(paperRow));$('auto_print').checked=C.auto_print;
   $('office').textContent=C.office?'':'LibreOffice לא מותקן, ולכן קובצי Word/Excel יגיעו אבל לא יודפסו אוטומטית.';$('saved').textContent='';const sp=[...C.printers];if(C.slip_printer&&!sp.includes(C.slip_printer))sp.push(C.slip_printer);$('slip_printer').replaceChildren(new Option('בלי פתק',''),...sp.map(x=>new Option(x,x)));$('slip_printer').value=C.slip_printer;
   $('prods').replaceChildren(...C.products.map(prodRow));settings(true)};
-$('allJpg').onclick=()=>{C.products.forEach(p=>{if(p.kind==='photo'){p.printer='@jpg';p.paper=''}});$('prods').replaceChildren(...C.products.map(prodRow));$('saved').className='';$('saved').textContent='לחצו "שמירה" כדי לשמור'};
+$('allJpg').onclick=()=>{C.products.forEach(p=>{p.printer='@jpg';p.paper=''});$('prods').replaceChildren(...C.products.map(prodRow));$('saved').className='';$('saved').textContent='לחצו "שמירה" כדי לשמור'};
 function prodRow(p){
   const inp=(k,props)=>{const e=el('input',{value:p[k]??'',...props});e.oninput=()=>p[k]=e.type==='number'?e.value:e.value;return el('td',{},e)};
   const pick=(k,opts)=>{const s=el('select');if(p[k]&&!opts.some(o=>o[0]===p[k]))opts=[...opts,[p[k],p[k]+' (לא נמצא)']];opts.forEach(([v,t])=>s.append(new Option(t,v,false,v===p[k])));s.onchange=()=>p[k]=s.value;return s};
@@ -101,8 +112,12 @@ function prodRow(p){
   printer.onchange=()=>{p.printer=printer.value;p.paper='';loadPapers()};loadPapers();
   const tr=el('tr',{},inp('name',{className:'w',dir:'auto'}),el('td',{},pick('kind',[['photo','תמונה'],['doc','מסמך']])),inp('w_mm',{type:'number'}),inp('h_mm',{type:'number'}),inp('price',{type:'number',step:'0.1',min:0}),el('td',{},gray),el('td',{},printer),paper,
    el('td',{},el('button',{textContent:'הסרה',onclick:()=>{C.products.splice(C.products.indexOf(p),1);tr.remove()}})));return tr}
+function paperRow(x){const inp=(k,props)=>{const e=el('input',{value:x[k]??'',...props});e.oninput=()=>x[k]=e.value;return el('td',{},e)};
+  const tr=el('tr',{},inp('name',{className:'w'}),inp('code',{className:'w',dir:'ltr'}),el('td',{},el('button',{textContent:'הסרה',onclick:()=>{C.papers.splice(C.papers.indexOf(x),1);tr.remove()}})));return tr}
+$('addPaper').onclick=()=>{const x={name:'',code:''};C.papers.push(x);$('paperRows').append(paperRow(x))};
 $('addP').onclick=()=>{const p={name:'',kind:'photo',w_mm:102,h_mm:152,price:0,printer:'@jpg',paper:'',gray:false};C.products.push(p);$('prods').append(prodRow(p))};
-$('save').onclick=async()=>{try{await api('/api/settings',{shop:$('shop').value,currency:$('currency').value,keep_days:$('keep_days').value,auto_print:$('auto_print').checked,phone_enabled:$('phone_enabled').checked,jpg_dir:$('jpg_dir').value.trim(),slip_when:$('slip_when').value,slip_printer:$('slip_printer').value,exit_code:$('exit_code').value.trim(),wifi_name:$('wifi_name').value,wifi_password:$('wifi_password').value,products:C.products});$('saved').className='printed';$('saved').textContent='נשמר'}catch(e){$('saved').className='error';$('saved').textContent=e.message}};
+$('save').onclick=async()=>{try{const nn=$('next_number').value.trim(),extra=nn!==$('next_number').dataset.was?{next_number:nn}:{}; // unchanged: never set the count back
+  await api('/api/settings',{...extra,papers:C.papers,details:$('details').value,slip_copies:$('slip_copies').value,slip_note:$('slip_note').value,shop:$('shop').value,currency:$('currency').value,keep_days:$('keep_days').value,auto_print:$('auto_print').checked,phone_enabled:$('phone_enabled').checked,jpg_dir:$('jpg_dir').value.trim(),slip_when:$('slip_when').value,slip_printer:$('slip_printer').value,exit_code:$('exit_code').value.trim(),wifi_name:$('wifi_name').value,wifi_password:$('wifi_password').value,products:C.products});$('next_number').dataset.was=nn;$('saved').className='printed';$('saved').textContent='נשמר'}catch(e){$('saved').className='error';$('saved').textContent=e.message}};
 $('poster').onclick=()=>open('/poster');
 $('closeS').onclick=()=>{settings(false);poll()};
 (async function loop(){await poll().catch(()=>{});setTimeout(loop,2000)})();

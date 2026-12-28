@@ -243,16 +243,17 @@ class Station:
                 raise HttpError(404, "הקובץ לא זמין")
             return self.files[n]
 
-    def thumbnail(self, session, n, size):
+    def thumbnail(self, session, n, size, edit=None):
         f = self.file(session, n)
         cache = self.thumbs  # in memory only: nothing of the customer's stays on the station's disk
-        if (n, size) not in cache:
-            data = media.thumbnail(f["path"], size)
+        key = (n, size, json.dumps(edit, sort_keys=True))
+        if key not in cache:
+            data = media.thumbnail(f["path"], size, edit=edit if f["kind"] == "photo" else None)
             if len(cache) > 3000:
                 cache.clear()
-            cache[n, size] = data
+            cache[key] = data
             return data
-        return cache[n, size]
+        return cache[key]
 
     # --- sending
     def send(self, body):
@@ -262,6 +263,7 @@ class Station:
             wanted = body.get("lines")
             if body.get("session") != self.session or not isinstance(wanted, list) or not wanted:
                 raise HttpError(400, "לא נבחרו קבצים")
+            edits = body.get("edits") if isinstance(body.get("edits"), dict) else {}
             index, files, lines = {}, [], []
             for ln in wanted:
                 n = ln.get("file") if isinstance(ln, dict) else None
@@ -273,9 +275,14 @@ class Station:
                     files.append(f)
                 lines.append({"file": index[n], "product": ln.get("product"), "copies": ln.get("copies"),
                               "crop": ln.get("crop")})
+            try:
+                cleaned = [media.clean_edit(edits.get(str(n))) for n in index]
+            except ValueError:
+                raise HttpError(400, "עריכה לא תקינה") from None
             order = {"station": self.config["station"], "name": body.get("name"), "phone": body.get("phone"),
-                     "fill": bool(body.get("fill", True)), "lines": lines,
-                     "files": [{"name": f["name"], "size": f["size"]} for f in files]}
+                     "fill": bool(body.get("fill", True)), "paper": body.get("paper"), "border": body.get("border"),
+                     "lines": lines,
+                     "files": [{"name": f["name"], "size": f["size"], "edit": e} for f, e in zip(files, cleaned)]}
             self.sending = {"state": "sending", "sent": 0, "total": sum(f["size"] for f in files) or 1,
                             "number": None, "price": None, "error": ""}
             progress = self.sending
@@ -351,11 +358,11 @@ class StationHandler(Handler):
                 with st.lock:
                     return self.send_json({"session": st.session, "files": [
                         {k: f[k] for k in ("name", "kind", "folder", "mtime", "size")} for f in st.files]})
-            m = re.fullmatch(r"/api/(thumb|pages)/(\d+)/(\d+)", path)
+            m = re.fullmatch(r"/api/(thumb|pages|dims)/(\d+)/(\d+)", path)
             if m:
                 session, n = int(m[2]), int(m[3])
                 f = st.file(session, n)
-                can_show = f["kind"] == "photo" or media.ext(f["name"]) == "pdf"
+                can_show = f["kind"] == "photo" or media.is_pdf(f["name"])
                 if not can_show:
                     raise HttpError(404, "אין תצוגה")
                 with self.slots:
@@ -363,7 +370,15 @@ class StationHandler(Handler):
                         if m[1] == "pages":
                             return self.send_json({"pages": 1 if f["kind"] == "photo"
                                                    else media.pdf_page_count(f["path"])})
-                        data = st.thumbnail(session, n, 1400 if query.get("big") else 300)
+                        if m[1] == "dims":  # for the "low quality for this size" warning
+                            if f["kind"] != "photo":
+                                raise HttpError(404, "אין מידות")
+                            return self.send_json({"size": media.photo_size(f["path"])})
+                        try:
+                            edit = media.clean_edit(json.loads(query["edit"])) if query.get("edit") else None
+                        except ValueError:
+                            raise HttpError(400, "עריכה לא תקינה") from None
+                        data = st.thumbnail(session, n, 1400 if query.get("big") else 300, edit)
                     except media.MediaError as e:
                         raise HttpError(422, str(e)) from e
                 return self.send_bytes(data, "image/jpeg", cache=True)

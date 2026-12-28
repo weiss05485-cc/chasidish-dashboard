@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest import mock
@@ -97,7 +98,8 @@ class Flow(unittest.TestCase):
         return d["session"], {f["name"]: i for i, f in enumerate(d["files"])}
 
     def order(self, lines, session, **extra):
-        self.assertEqual(call(self.s + "/api/send", {"session": session, "lines": lines, "name": "לקוח", **extra})[0], 200)
+        self.assertEqual(call(self.s + "/api/send", {"session": session, "lines": lines, "name": "לקוח", "phone": "0501234567",
+                                                     **extra})[0], 200)
         return wait(lambda: (x := call(self.s + "/api/state")[1]["sending"])["state"] != "sending" and x)
 
     def test_whole_flow(self):
@@ -194,9 +196,9 @@ class Flow(unittest.TestCase):
         for n in made:
             with Image.open(out / n) as im:
                 self.assertEqual((im.format, im.mode, im.info["dpi"]), ("JPEG", "RGB", (300, 300)))
-        with Image.open(out / "10x15" / "001_1.jpg") as im:
+        with Image.open(out / "10x15_glossy" / "001_1.jpg") as im:
             self.assertEqual(im.size, (1205, 1795))   # upright photo stays upright
-        with Image.open(out / "10x15" / "002_a.jpg") as im:
+        with Image.open(out / "10x15_glossy" / "002_a.jpg") as im:
             self.assertEqual(im.size, (1795, 1205))
         self.assertEqual(slips[0].width, 576)
         self.assertEqual(slip.summary(o)[0], [("10×15", len(names)), ("13×18", 2), ("A4 שחור־לבן", 2)])
@@ -245,7 +247,7 @@ class Flow(unittest.TestCase):
     def test_phone_order(self):
         phone = {"X-Key": self.shop.settings["phone_key"]}
         api = self.m + "/api/phone/"
-        body = {"name": "רות", "files": [{"name": "image.jpg", "size": 5}],
+        body = {"name": "רות", "phone": "050-1234567", "files": [{"name": "image.jpg", "size": 5}],
                 "lines": [{"file": 0, "product": "10x15", "copies": 2}]}
         self.assertEqual(call(f"{self.m}/p/{phone['X-Key']}")[0], 200)
         self.assertEqual(call(self.m + "/p/wrong")[0], 403)
@@ -255,6 +257,7 @@ class Flow(unittest.TestCase):
         self.assertNotIn("phone", call(api + "config", headers=phone)[1])
         self.assertEqual(call(self.m + "/api/station/config", headers=phone)[0], 401)  # QR key is not a station key
         self.assertEqual(call(api + "orders", {**body, "name": ""}, phone)[0], 400)
+        self.assertEqual(call(api + "orders", {**body, "phone": ""}, phone)[0], 400)  # the shop asks for both
         self.assertEqual(call(api + "orders", {**body, "files": [{"name": "a.jpg", "size": 2**31}]}, phone)[0], 400)
         made = call(api + "orders", body, phone)[1]
 
@@ -275,6 +278,57 @@ class Flow(unittest.TestCase):
         self.shop.settings["phone_enabled"] = False
         self.assertEqual(call(api + "config", headers=phone)[0], 403)
         self.assertIsNone(call(self.m + "/api/station/config", headers={"X-Key": self.shop.settings["key"]})[1]["phone"])
+
+    def test_old_system_features(self):
+        """Running number, paper type, white frame with a black line, the customer's edits, the full slip."""
+        self.connect()
+        slips = []
+        with mock.patch.object(printing, "print_slip", lambda printer, render, *a: slips.append(render(576))):
+            settings = {**self.shop.settings, "slip_printer": "קופה", "slip_copies": 2, "slip_note": "מבצע: 20 תמונות במתנה",
+                        "jpg_dir": str(self.dir / "out")}
+            settings["products"] = [{**p, "printer": printing.JPG} for p in settings["products"]]
+            settings.pop("next_number")  # the settings page sends it only when staff changed it
+            self.assertEqual(call(self.m + "/api/settings", settings)[0], 200)
+            self.assertEqual(call(self.m + "/api/station/config", headers={"X-Key": self.shop.settings["key"]})[1]["papers"],
+                             ["מבריק", "מט"])
+            session, files = self.scan()
+            n = files["a.png"]  # 900x600, red left half, blue right half
+            self.assertEqual(call(f"{self.s}/api/dims/{session}/{files['תמונה 1.JPG']}")[1]["size"], [600, 900])
+            edit = {"rot": 1, "light": 0, "tone": "bw", "eyes": [[0.5, 0.5, 0.05]]}
+            q = urllib.parse.quote(json.dumps(edit))
+            self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?edit={q}")[0], 200)
+            self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?edit=%7B%22rot%22%3A9%7D")[0], 400)
+            first = self.order([{"file": n, "product": "10x15", "copies": 1}], session,
+                               paper="מט", border="line", edits={str(n): edit})
+            call(self.s + "/api/reset", {})
+            session, files = self.scan()
+            second = self.order([{"file": files["b.tif"], "product": "10x15", "copies": 1}], session)
+            self.assertEqual((first["number"], second["number"]), (1, 2))  # one count for every station and day
+            call(self.m + "/api/settings", {**settings, "next_number": 3065})
+            call(self.s + "/api/reset", {})
+            session, files = self.scan()
+            self.assertEqual(self.order([{"file": files["b.tif"], "product": "10x15", "copies": 1}], session)["number"], 3065)
+            self.assertEqual(self.shop.settings["next_number"], 3066)
+            call(self.m + "/api/settings", settings)  # a page that did not touch the count leaves it alone
+            self.assertEqual(self.shop.settings["next_number"], 3066)
+            wait(lambda: len(slips) == 6)  # two copies of each slip
+        o = next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 1)
+        self.assertEqual((o["paper"], o["border"], o["edited"], o["files"][0]["edit"]), ("מט", "line", True, edit))
+        self.assertEqual(slip.options(o), ["נייר מט", "מילוי הנייר", "מסגרת לבנה וקו שחור", "בוצעה עריכה בתמונות"])
+        self.assertEqual(next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 2)["paper"], "מבריק")
+        call(f"{self.m}/api/orders/{o['id']}/print", {})
+        wait(lambda: call(self.m + "/api/orders")[1][-1]["status"] == "printed")
+        with Image.open(self.dir / "out" / o["id"] / "10x15_matte" / "001_a.jpg") as im:
+            im = im.convert("RGB")
+            self.assertEqual(im.size, (1205, 1795))  # turned to portrait
+            self.assertEqual(im.getpixel((10, 10)), (255, 255, 255))  # white frame
+            self.assertLess(max(im.getpixel((44, 900))), 40)  # thin black line
+            r, g, b = im.getpixel((300, 300))
+            self.assertLess(max(r, g, b) - min(r, g, b), 8)  # black and white
+        key = {"X-Key": self.shop.settings["key"]}
+        bad = {"files": [{"name": "x.jpg", "size": 1, "edit": {"rot": "x"}}], "lines": [{"file": 0, "product": "10x15", "copies": 1}]}
+        self.assertEqual(call(self.m + "/api/station/orders", bad, key)[0], 400)
+        self.assertEqual(call(self.m + "/api/station/orders", {**bad, "files": [{"name": "x.jpg", "size": 1}], "border": "gold"}, key)[0], 400)
 
     def test_restart_keeps_orders_and_flags_interrupted_print(self):
         self.connect()
@@ -302,6 +356,30 @@ class Rendering(unittest.TestCase):
         self.assertEqual((w, h), (1204, 1795))
         self.assertAlmostEqual(x, (2480 - w) / 2, delta=1)
         self.assertEqual(printing.place(a4, (210, 297), (300, 300)), a4)
+
+    def test_frame_and_edits(self):
+        img = Image.new("RGB", (300, 200), "red")
+        framed = media.compose(img, 300, 200, True, "white", 2)
+        self.assertEqual((framed.getpixel((3, 3)), framed.getpixel((150, 100))), ((255, 255, 255), (255, 0, 0)))
+        lined = media.compose(img, 300, 200, False, "line", 10)
+        self.assertEqual(lined.getpixel((0, 0)), (255, 255, 255))
+        eye = Image.new("RGB", (200, 200), (200, 180, 160))
+        eye.paste((220, 20, 20), (90, 90, 110, 110))
+        fixed = media.apply_edit(eye, media.clean_edit({"eyes": [[0.5, 0.5, 0.08]]}))
+        r, g, b = fixed.getpixel((100, 100))
+        self.assertLess(r, 60)
+        self.assertEqual(fixed.getpixel((10, 10)), (200, 180, 160))  # skin outside the circle stays
+        turned = media.apply_edit(Image.new("RGB", (30, 20)), media.clean_edit({"rot": 1}))
+        self.assertEqual(turned.size, (20, 30))
+        self.assertIsNone(media.clean_edit({"rot": 0, "light": 0, "tone": "color", "eyes": []}))
+        for bad in ({"rot": 4}, {"light": 1.5}, {"tone": "pink"}, {"eyes": [[2, 0, 0.1]]}, "x"):
+            with self.assertRaises(ValueError):
+                media.clean_edit(bad)
+
+    def test_more_file_types(self):
+        self.assertEqual([media.kind(n) for n in ("logo.ai", "flyer.pub", "plan.vsdx", "old.pcx", "x.wmf")],
+                         ["doc", "doc", "doc", "photo", "photo"])
+        self.assertTrue(media.is_pdf("logo.AI"))
 
     def test_slip_text_order(self):
         self.assertEqual(slip.visual("10×15"), "10×15")

@@ -26,7 +26,7 @@ label{display:block;margin:16px 0 6px;font-weight:600}
 .lead{font-weight:600;margin-inline-end:4px}
 #scroll{background:var(--bg);flex:1;overflow-y:auto;padding:16px 18px}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
-.tile{background:var(--card);border:2px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;content-visibility:auto;contain-intrinsic-size:190px 262px}
+.tile{background:var(--card);border:2px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;content-visibility:auto;contain-intrinsic-size:190px 316px}
 .tile.sel{border-color:var(--act);background:var(--act-soft)}
 .pic{height:170px;border:0;border-radius:0;padding:0;background:#f1eed8;display:grid;place-items:center;overflow:hidden;width:100%}
 .pic img{width:100%;height:170px;object-fit:contain}
@@ -60,6 +60,16 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 #staff{position:fixed;bottom:14px;left:14px;font-size:15px;color:var(--soft);min-height:44px;padding:6px 14px;background:transparent}
 #exit{position:fixed;inset:0;z-index:6;background:rgba(12,20,27,.75);display:flex;justify-content:center;align-items:flex-start;padding-top:5vh}
 .logo{display:block;height:min(190px,23vh);margin:0 auto 8px}.bar .logo{height:58px;margin:-4px 0}
+.tools{display:flex;gap:6px;padding:0 8px 8px}.tools button{flex:1;min-height:44px;font-size:15px;padding:0 6px}
+.more .low{color:var(--warn)}
+#who{font-size:16px;min-height:46px;padding:4px 14px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choice{margin-top:6px}.note{font-size:16px;color:var(--soft);margin:8px 0 0}
+#edit{position:fixed;inset:0;background:#0c141b;color:#fff;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;z-index:5}
+#edit h2{margin:0;font-size:24px}#editArea{flex:1;min-height:0;width:100%;display:grid;place-items:center}
+#eStage{position:relative;direction:ltr;line-height:0;touch-action:none}#eStage img{display:block;width:100%;height:100%;-webkit-user-drag:none}
+#eStage.eyes{cursor:crosshair}.eye{position:absolute;border:3px solid #fff600;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #000;pointer-events:none}
+#edit button{color:var(--ink)}#edit .go{color:#fff}#edit button.on{background:var(--brand);border-color:var(--brand);color:var(--ink);font-weight:600}#edit p{margin:0;font-size:18px;min-height:1.4em;line-height:1.4}
+#edit input{padding:0;min-height:44px;width:min(260px,30vw);background:none;border:0;accent-color:#fff600}#edit label{margin:0}
 #staff{border-color:#cbbf00}#phone{border-top-color:#cbbf00}#done .go,#welcome .go{box-shadow:0 0 0 3px #fff}
 </style></head><body>
 <div id="offline" hidden></div>
@@ -76,29 +86,41 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 <section id="welcome" class="view center" hidden>
  <img class="logo" src="/logo.png" alt="פוטו איכות"><h1 id="shopName"></h1><p id="welcomeText"></p><div class="row" id="drives" style="justify-content:center"></div><div id="phone" hidden></div></section>
 
+<section id="details" class="view center" hidden><form class="panel" id="detailsForm" autocomplete="off">
+ <h2 style="margin:0">הפרטים שלכם</h2><p class="note" id="detailsNote"></p>
+ <label for="cName">שם פרטי ומשפחה</label><input id="cName" data-kb="he" maxlength="60" autocomplete="off">
+ <label for="cPhone">טלפון</label><input id="cPhone" maxlength="20" data-kb="num" data-extra="-+" dir="ltr" autocomplete="off">
+ <p class="err" id="detailsErr" style="font-size:18px;margin:12px 0"></p>
+ <div class="row"><button type="button" id="detailsCancel">ביטול</button><div class="grow"></div><button class="go" id="detailsGo">המשך לבחירת תמונות</button></div></form></section>
+
 <section id="gallery" class="view" hidden>
- <div class="bar row"><img class="logo" src="/logo.png" alt="פוטו איכות"><div class="row" id="tabs"></div><div class="grow"></div><button id="cancel">ביטול וסיום</button></div>
+ <div class="bar row"><img class="logo" src="/logo.png" alt="פוטו איכות"><div class="row" id="tabs"></div><div class="grow"></div><button id="who" hidden></button><button id="cancel">ביטול וסיום</button></div>
  <div class="bar row" id="sizesBar"><span class="lead">גודל:</span><div class="row" id="sizes"></div></div>
  <div id="scroll"><p id="empty" style="text-align:center;color:var(--soft);font-size:22px"></p><div id="grid"></div>
   <div style="text-align:center;padding:20px"><button id="moreBtn">הצגת עוד</button></div></div>
- <div class="bar bottom row"><button id="all"></button><button id="none">ניקוי הבחירה</button>
+ <div class="bar bottom row"><button id="all"></button><button id="none">ניקוי הבחירה</button><button id="onlySel">הצגת הנבחרות בלבד</button>
+  <button id="plusAll">עוד עותק לכל הנבחרות</button><button id="minusAll">עותק אחד פחות</button>
   <div class="grow" id="sum" style="text-align:center;font-weight:600"></div><button class="go" id="next">המשך</button></div></section>
 
 <section id="checkout" class="view center" hidden><div class="panel" style="width:min(640px,94vw)">
  <h2 style="margin:0 0 10px">סיכום ההזמנה</h2><table id="summary"></table>
  <div id="fillBox"><label>איך להתאים את התמונה לנייר?</label><div class="row">
   <button data-fill="1">מילוי כל הנייר</button><button data-fill="0">תמונה שלמה עם שוליים לבנים</button></div>
-  <p style="font-size:16px;margin:8px 0 0" id="fillNote"></p></div>
- <label for="cName">שם</label><input id="cName" data-kb="he" maxlength="60" autocomplete="off">
- <label for="cPhone">טלפון</label><input id="cPhone" maxlength="20" data-kb="num" data-extra="-+" dir="ltr" autocomplete="off">
+  <p style="font-size:16px;margin:8px 0 0" id="fillNote"></p>
+  <div id="paperBox"><label>סוג נייר</label><div class="row choice" id="papers"></div></div>
+  <label>מסגרת</label><div class="row choice"><button data-border="none">ללא מסגרת</button><button data-border="white">מסגרת לבנה</button><button data-border="line">מסגרת לבנה עם קו שחור</button></div></div>
+ <p class="err" id="lowNote" style="font-size:17px;margin:12px 0 0"></p>
+ <div class="row" style="margin-top:14px" id="whoRow"><span id="whoLine" style="font-size:18px"></span><button type="button" id="whoEdit" style="min-height:44px;font-size:16px">שינוי פרטים</button></div>
  <p class="err" id="sendErr" style="font-size:18px;margin:12px 0"></p>
  <div class="row"><button id="back">חזרה לבחירה</button><div class="grow"></div><button class="go" id="send">שליחה להדפסה</button></div></div></section>
 
-<section id="sending" class="view center" hidden><h1>שולחים את הקבצים</h1><p>נא לא להוציא את הכרטיס.</p>
+<section id="sending" class="view center" hidden><h1>שולחים את הקבצים</h1><p>נא לא להוציא את הכרטיס. המסך יודיע מתי אפשר.</p>
  <progress id="prog" max="100"></progress><p id="pct" style="margin-top:14px"></p></section>
 
 <section id="done" class="view center" hidden><p style="margin:0">מספר ההזמנה שלך</p><div class="num" id="num"></div>
  <h1 style="font-size:36px;margin-top:20px">ההזמנה נשלחה לדלפק</h1><p id="doneText"></p>
+ <p style="font-size:19px">כדאי לרשום את מספר ההזמנה. לא למחוק את התמונות מהכרטיס עד שמקבלים אותן מודפסות.</p>
+ <p style="font-weight:600;color:var(--ink)">אפשר להוציא את הכרטיס. לא לשכוח אותו!</p>
  <button class="go" id="finish">סיום</button></section>
 
 <button id="staff" hidden>לצוות החנות</button>
@@ -107,20 +129,30 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
  <p class="err" id="exitErr" style="font-size:17px;margin:10px 0"></p><div class="row"><button type="button" id="exitCancel">ביטול</button><div class="grow"></div><button class="go">סגירה</button></div></form></div>
 <div id="kb" hidden></div>
 <div id="big" hidden><img id="bigImg" alt=""><button id="bigClose">סגירה</button></div>
+<div id="edit" hidden role="dialog" aria-modal="true" aria-labelledby="editTitle"><h2 id="editTitle">עריכת התמונה</h2>
+ <div id="editArea"><div id="eStage" hidden><img id="editImg" alt=""><div id="eyes"></div></div></div><p id="editMsg"></p>
+ <div class="row"><button id="eRot">סיבוב התמונה</button><button id="eDark">כהה יותר</button><button id="eLight">בהיר יותר</button>
+  <button data-tone="color">צבע</button><button data-tone="bw">שחור־לבן</button><button data-tone="sepia">חום ישן</button></div>
+ <div class="row"><button id="eEye">תיקון עיניים אדומות</button><span id="eyeTools" hidden class="row"><label for="eyeSize">גודל העיגול</label><input type="range" id="eyeSize" min="0.008" max="0.08" step="0.002" value="0.035"><button id="eyeClear">מחיקת העיגולים</button></span></div>
+ <div class="row"><button id="eCancel">ביטול</button><button id="eNone">בלי עריכה</button><button class="go" id="eSave">שמירה</button></div></div>
 <div id="crop" hidden role="dialog" aria-modal="true" aria-labelledby="cropTitle"><h2 id="cropTitle"></h2>
  <div id="cropArea"><div id="stage"><img id="cropImg" alt=""><div id="frame"></div></div><p id="cropMsg"></p></div>
  <div class="row"><label for="cropZoom">הגדלה</label><input type="range" id="cropZoom" min="1" max="4" step="0.02"><button id="cropTurn">סיבוב המסגרת</button></div>
  <div class="row"><button id="cropCancel">ביטול</button><button id="cropNone">בלי חיתוך</button><button class="go" id="cropSave">שמירת החיתוך</button></div></div>
 <script>
-const $=id=>document.getElementById(id), VIEWS=['setup','welcome','gallery','checkout','sending','done'];
-let S=null, view='', session=null, files=[], sel=new Map(), crops=new Map(), pages={}, tab='photo', size={}, shown=0, step='gallery', fill=true, list=[], doneAt=0, busy=false, loadedCount=-1;
+const $=id=>document.getElementById(id), VIEWS=['setup','welcome','details','gallery','checkout','sending','done'];
+let S=null, view='', session=null, files=[], sel=new Map(), crops=new Map(), edits=new Map(), px={}, pages={}, tab='photo', size={}, shown=0, step='gallery', fill=true, list=[], doneAt=0, busy=false, loadedCount=-1;
+let paper='', border='none', onlySel=false, detailsBack='gallery';
+const LOW_DPI=150; // below this a print looks soft
 const PAGE=200, TABS={photo:'תמונות',doc:'מסמכים',other:'קבצים אחרים'};
 const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069'); // keep 10×15 from flipping in Hebrew text
 async function api(path,body){
   const r=await fetch(path,body?{method:'POST',headers:{'X-App':'1','Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const d=await r.json(); if(!r.ok) throw new Error(d.error||'שגיאה'); return d}
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
-function show(v){$('staff').hidden=!['setup','welcome'].includes(v);if(v===view)return;view=v;hideKb();VIEWS.forEach(x=>$(x).hidden=x!==v)}
+function show(v){$('staff').hidden=!['setup','welcome'].includes(v);if(v===view)return;view=v;hideKb();VIEWS.forEach(x=>$(x).hidden=x!==v);
+  if(v==='details')setTimeout(()=>{if(view==='details')(!$('cName').value.trim()?$('cName'):$('cPhone')).focus()},50)}
+const thumbUrl=(i,big,e=edits.get(i))=>`/api/thumb/${session}/${i}?${big?'big=1':''}${e?'&edit='+encodeURIComponent(JSON.stringify(e)):''}`;
 const products=k=>(S.shop?.products||[]).filter(p=>p.kind===k);
 const prod=id=>S.shop.products.find(p=>p.id===id);
 const activeId=()=>tab==='other'?'other':size[tab];
@@ -135,16 +167,32 @@ async function tick(){if(leaving)return;
     if(s.state==='sending'){show('sending');const p=Math.min(100,Math.round(s.sent/s.total*100));$('prog').value=p;$('pct').textContent=p+'%';return}
     if(s.state==='done'){
       if(view!=='done'){doneAt=Date.now();$('num').textContent=s.number;
-        $('doneText').textContent=(s.price!=null?'לתשלום: '+money(s.price)+'. ':'')+'אפשר להוציא את הכרטיס. לא לשכוח אותו!';show('done')}
+        $('doneText').textContent=(s.price!=null?'לתשלום: '+money(s.price)+'. ':'')+'נא לגשת לקופה לתשלום.';show('done')}
       if(!S.present||Date.now()-doneAt>60000)finish();return}
     if(s.state==='error'){$('sendErr').textContent=s.error;await api('/api/dismiss',{});step='checkout';show('checkout');return}
   }
   if(!S.drive){reset();welcome();return}
-  if(S.session!==session){reset();session=S.session}
+  if(S.session!==session){reset();session=S.session;drawWho()}
   if(loadedCount!==S.count||(S.scanned&&!list.scanned))await load();
   show(step);
 }
-function reset(){files=[];sel.clear();crops.clear();$('crop').hidden=true;pages={};session=null;loadedCount=-1;list=[];step='gallery';fill=true;tab='photo';$('cName').value=$('cPhone').value='';$('sendErr').textContent='';$('big').hidden=true;$('grid').replaceChildren()}
+function reset(){files=[];sel.clear();crops.clear();edits.clear();px={};$('crop').hidden=$('edit').hidden=true;pages={};session=null;loadedCount=-1;list=[];
+  step=S?.shop?.details==='none'?'gallery':'details';detailsBack='gallery';fill=true;border='none';paper=S?.shop?.papers?.[0]||'';onlySel=false;tab='photo';
+  $('cName').value=$('cPhone').value='';$('sendErr').textContent=$('detailsErr').textContent='';$('big').hidden=true;$('grid').replaceChildren()}
+// --- customer details, asked before choosing (the shop decides: name and phone / one of them / nothing)
+function detailsErr(){const r=S.shop.details,n=$('cName').value.trim(),ph=$('cPhone').value.replace(/\D/g,'');
+  if(ph&&(ph.length<9||ph.length>13))return 'מספר הטלפון לא נראה שלם';
+  if(r==='both'&&!(n&&ph))return !n?'נא להקליד שם':'נא להקליד מספר טלפון';
+  if(r==='one'&&!(n||ph))return 'נא להקליד שם או טלפון';return ''}
+function drawWho(){const n=$('cName').value.trim(),ph=$('cPhone').value.trim(),off=S?.shop?.details==='none';
+  $('who').hidden=off;$('who').textContent=(n||ph||'פרטים')+' · שינוי פרטים';
+  $('whoLine').textContent=!(n||ph)?'':'על שם: '+[n,ph].filter(Boolean).join(', ');$('whoRow').hidden=off;
+  $('detailsNote').textContent=S?.shop?.details==='one'?'שם או טלפון, כדי שנוכל למסור לכם את התמונות.':'כדי שנוכל למסור לכם את התמונות.'}
+function askDetails(back){detailsBack=back;step='details';$('detailsErr').textContent='';drawWho();show('details')}
+$('detailsForm').onsubmit=e=>{e.preventDefault();const m=detailsErr();if(m){$('detailsErr').textContent=m;return}
+  $('detailsErr').textContent='';drawWho();if(detailsBack==='checkout')checkout();else{step='gallery';show('gallery')}};
+$('detailsCancel').onclick=()=>finish();
+$('who').onclick=()=>askDetails('gallery');$('whoEdit').onclick=()=>askDetails('checkout');
 function welcome(){
   $('shopName').textContent='הדפסת תמונות';const d=S.drives;
   $('welcomeText').textContent=d.length?'מצאנו כרטיס. לחצו עליו כדי לראות את הקבצים.':'הכניסו כרטיס זיכרון או דיסק און־קי למחשב';
@@ -168,25 +216,34 @@ function render(keep){
   $('tabs').replaceChildren(...Object.keys(TABS).filter(k=>files.some(f=>f.kind===k)).map(k=>el('button',{className:k===tab?'on':'',textContent:`${TABS[k]} (${files.filter(f=>f.kind===k).length})`,onclick:()=>{tab=k;render()}})));
   $('sizesBar').hidden=tab==='other';
   $('sizes').replaceChildren(...products(tab).map(p=>el('button',{className:p.id===size[tab]?'on':'',textContent:dims(p.name)+(p.price?' · '+money(p.price):''),onclick:()=>{size[tab]=p.id;render(true)}})));
-  const scanned=S.scanned;list=files.map((f,i)=>({...f,i})).filter(f=>f.kind===tab).sort((a,b)=>b.mtime-a.mtime||a.i-b.i);list.scanned=scanned;
+  const scanned=S.scanned;list=files.map((f,i)=>({...f,i})).filter(f=>f.kind===tab&&(!onlySel||sel.has(f.i))).sort((a,b)=>b.mtime-a.mtime||a.i-b.i);list.scanned=scanned;
+  $('onlySel').classList.toggle('on',onlySel);$('onlySel').textContent=onlySel?'הצגת כל הקבצים':'הצגת הנבחרות בלבד';
   const top=$('scroll').scrollTop;const n=keep?Math.max(shown,PAGE):PAGE;shown=0;$('grid').replaceChildren();more(n);$('scroll').scrollTop=keep?top:0;
-  $('empty').textContent=list.length?'':scanned?'לא נמצאו קבצים להדפסה בכרטיס':'קוראים את הכרטיס…';
+  $('empty').textContent=list.length?'':onlySel?'עוד לא נבחרו קבצים כאן':scanned?'לא נמצאו קבצים להדפסה בכרטיס':'קוראים את הכרטיס…';
   $('all').textContent=`בחירת הכול (${list.length})`;$('all').disabled=!list.length||(tab!=='other'&&!size[tab]);sum()}
 function more(n=PAGE){list.slice(shown,shown+n).forEach(f=>$('grid').append(tile(f)));shown=Math.min(list.length,shown+n);$('moreBtn').parentNode.hidden=shown>=list.length}
+function low(i,id){const p=prod(id);let d=px[i];if(!p||!d)return false;const c=crops.get(i+'|'+id)||[0,0,1,1];if(edits.get(i)?.rot%2)d=[d[1],d[0]];
+  return Math.max(d[0]*c[2],d[1]*c[3])/(Math.max(p.w_mm,p.h_mm)/25.4)<LOW_DPI}
 function tile(f){
-  const canShow=f.kind==='photo'||/\.pdf$/i.test(f.name), ext=f.name.split('.').pop().toUpperCase();
-  const pic=el('button',{className:'pic',ariaLabel:'בחירת '+f.name});
-  if(canShow){const im=el('img',{loading:'lazy',alt:'',src:`/api/thumb/${session}/${f.i}`});im.onerror=()=>pic.replaceChildren(el('b',{textContent:ext}));pic.append(im)}else pic.append(el('b',{textContent:ext}));
+  const canShow=f.kind==='photo'||/\.(pdf|ai)$/i.test(f.name), ext=f.name.split('.').pop().toUpperCase();
+  const pic=el('button',{className:'pic',ariaLabel:'בחירת '+f.name});let im=null;
+  if(canShow){im=el('img',{loading:'lazy',alt:'',src:thumbUrl(f.i)});im.onerror=()=>pic.replaceChildren(el('b',{textContent:ext}));pic.append(im)}else pic.append(el('b',{textContent:ext}));
   const n=el('span'), other=el('div',{className:'more'});
   const minus=el('button',{textContent:'−',ariaLabel:'פחות'}), plus=el('button',{textContent:'+',ariaLabel:'עוד'});
-  const q=el('div',{className:'qty'},plus,n);if(f.kind==='photo')q.append(el('button',{className:'zoom',textContent:'חיתוך',onclick:()=>openCrop(f,t)}));else if(canShow)q.append(el('button',{className:'zoom',textContent:'הגדלה',onclick:()=>{$('bigImg').src=`/api/thumb/${session}/${f.i}?big=1`;$('big').hidden=false}}));q.append(minus);
-  const t=el('div',{className:'tile'},pic,el('div',{className:'name',textContent:f.name,title:f.folder}),q,other);
+  const q=el('div',{className:'qty'},plus,n,minus),tools=el('div',{className:'tools'});
+  if(f.kind==='photo')tools.append(el('button',{textContent:'עריכה',onclick:()=>openEdit(f,t)}),el('button',{textContent:'חיתוך',onclick:()=>openCrop(f,t)}));
+  else if(canShow)tools.append(el('button',{textContent:'הגדלה',onclick:()=>{$('bigImg').src=thumbUrl(f.i,true);$('big').hidden=false}}));
+  const t=el('div',{className:'tile'},pic,el('div',{className:'name',textContent:f.name,title:f.folder}),q,...(tools.childElementCount?[tools]:[]),other);
+  t.refresh=()=>{if(im)im.src=thumbUrl(f.i)};
   t.draw=()=>{const m=sel.get(f.i)||{},id=activeId();n.textContent=m[id]||0;t.classList.toggle('sel',Object.keys(m).length>0);minus.disabled=!m[id];plus.disabled=!id||(tab==='other'&&m.other);
-    other.textContent=[...(crops.has(f.i+'|'+id)?['עם חיתוך']:[]),...Object.keys(m).filter(k=>k!==id).map(k=>`${dims(prod(k)?.name)}: ${m[k]}`)].join(' · ')};
+    const lows=Object.keys(m).filter(k=>low(f.i,k));
+    other.replaceChildren(...(lows.length?[el('span',{className:'low',textContent:'איכות נמוכה ל־'+lows.map(k=>dims(prod(k)?.name)).join(', ')}),el('br')]:[]),
+      [...(edits.has(f.i)?['ערוכה']:[]),...(crops.has(f.i+'|'+id)?['עם חיתוך']:[]),...Object.keys(m).filter(k=>k!==id).map(k=>`${dims(prod(k)?.name)}: ${m[k]}`)].join(' · '))};
   const add=d=>{const id=activeId();if(!id)return;change(f.i,id,(sel.get(f.i)?.[id]||0)+d);t.draw();sum()};
   pic.onclick=()=>add(sel.get(f.i)?.[activeId()]?-999:1);plus.onclick=()=>add(1);minus.onclick=()=>add(-1);t.draw();return t}
 function change(i,id,n){const m=sel.get(i)||{};n=Math.max(0,Math.min(n,id==='other'?1:999));if(n)m[id]=n;else{delete m[id];crops.delete(i+'|'+id)}
   if(Object.keys(m).length)sel.set(i,m);else sel.delete(i);
+  if(n&&files[i].kind==='photo'&&!(i in px)){px[i]=null;const ses=session;api(`/api/dims/${ses}/${i}`).then(d=>{if(ses===session&&d.size){px[i]=d.size;document.querySelectorAll('.tile').forEach(t=>t.draw())}}).catch(()=>{})}
   if(n&&files[i].kind==='doc'&&!(i in pages)){pages[i]=null;if(/\.pdf$/i.test(files[i].name)){const ses=session;api(`/api/pages/${ses}/${i}`).then(d=>{if(ses===session){pages[i]=d.pages;sum()}}).catch(()=>{})}}}
 // --- crop editor. State: frame centre (cx, cy) in 0..1, zoom z, landscape or portrait frame.
 let K=null;
@@ -195,7 +252,7 @@ function openCrop(f,t){const p=prod(size.photo);if(!p)return;const im=$('cropImg
   im.onload=()=>{K.W=im.naturalWidth;K.H=im.naturalHeight;const c=crops.get(f.i+'|'+p.id);K.land=K.W>=K.H;K.cx=K.cy=.5;K.z=1;
     if(c){K.land=c[2]*K.W>=c[3]*K.H;K.cx=c[0]+c[2]/2;K.cy=c[1]+c[3]/2;K.z=full().w/c[2]}
     K.ready=true;$('cropMsg').textContent='';$('stage').hidden=false;$('cropSave').disabled=false;$('cropZoom').value=K.z;fitStage();drawCrop()};
-  im.onerror=()=>{$('cropMsg').textContent='לא ניתן להציג את התמונה'};im.src=`/api/thumb/${session}/${f.i}?big=1`}
+  im.onerror=()=>{$('cropMsg').textContent='לא ניתן להציג את התמונה'};im.src=thumbUrl(f.i,true)}
 function full(){const a=Math.max(K.p.w_mm,K.p.h_mm)/Math.min(K.p.w_mm,K.p.h_mm),r=K.land?a:1/a,w=Math.min(K.W,K.H*r);return{w:w/K.W,h:w/r/K.H}}
 function rect(){const m=full(),w=m.w/K.z,h=m.h/K.z;K.cx=Math.min(1-w/2,Math.max(w/2,K.cx));K.cy=Math.min(1-h/2,Math.max(h/2,K.cy));return[Math.max(0,K.cx-w/2),Math.max(0,K.cy-h/2),w,h]}
 function drawCrop(){const[x,y,w,h]=rect();Object.assign($('frame').style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'})}
@@ -211,17 +268,57 @@ $('cropTurn').onclick=()=>{if(K?.ready){K.land=!K.land;drawCrop()}};
 $('cropCancel').onclick=closeCrop;
 $('cropNone').onclick=()=>{crops.delete(K.f.i+'|'+K.p.id);K.t.draw();closeCrop()};
 $('cropSave').onclick=()=>{const{f,t,p}=K;crops.set(f.i+'|'+p.id,rect());if(!sel.get(f.i)?.[p.id])change(f.i,p.id,1);t.draw();sum();closeCrop()};
+// --- edit window: turn, light, colour, red eyes. Eye circles are fractions of the turned picture.
+let E=null,eTimer=0;
+const plain=e=>!e.rot&&!e.light&&e.tone==='color'&&!e.eyes.length?null:e;
+function openEdit(f,t){const o=edits.get(f.i);E={f,t,e:o?JSON.parse(JSON.stringify(o)):{rot:0,light:0,tone:'color',eyes:[]},eye:false,ready:false};
+  $('eStage').hidden=true;$('edit').hidden=false;drawEdit()}
+function drawEdit(){const e=E.e;
+  document.querySelectorAll('[data-tone]').forEach(b=>b.classList.toggle('on',b.dataset.tone===e.tone));
+  $('eDark').disabled=e.light<=-4;$('eLight').disabled=e.light>=4;$('eEye').classList.toggle('on',E.eye);$('eyeTools').hidden=!E.eye;$('eStage').classList.toggle('eyes',E.eye);
+  $('editMsg').textContent=E.eye?'לחצו על כל עין אדומה. אם העיגול קטן מהעין, מגדילים אותו. לחיצה על עיגול מוחקת אותו.':(e.light?`בהירות ${e.light>0?'+':''}${e.light}`:'');
+  clearTimeout(eTimer);eTimer=setTimeout(()=>{if(!E)return;const im=$('editImg'),want=thumbUrl(E.f.i,true,plain(E.e));if(im.dataset.src===want)return drawEyes();
+    im.dataset.src=want;if(!E.ready)$('editMsg').textContent='טוענים את התמונה…';im.onload=()=>{if(!E)return;E.ready=true;E.W=im.naturalWidth;E.H=im.naturalHeight;$('eStage').hidden=false;fitEdit();drawEdit()};
+    im.onerror=()=>{if(E)$('editMsg').textContent='לא ניתן להציג את התמונה'};im.src=want},120)}
+function fitEdit(){if(!E?.ready)return;const a=$('editArea'),s=Math.min(a.clientWidth/E.W,a.clientHeight/E.H);$('eStage').style.width=E.W*s+'px';$('eStage').style.height=E.H*s+'px';drawEyes()}
+function drawEyes(){if(!E?.ready)return;const st=$('eStage'),m=Math.min(st.clientWidth,st.clientHeight);
+  $('eyes').replaceChildren(...E.e.eyes.map(([x,y,r])=>el('div',{className:'eye',style:`left:${x*100}%;top:${y*100}%;width:${2*r*m}px;height:${2*r*m}px`})))}
+function closeEdit(){$('edit').hidden=true;const im=$('editImg');im.onload=im.onerror=null;im.removeAttribute('src');delete im.dataset.src;E=null}
+addEventListener('resize',fitEdit);
+$('eRot').onclick=()=>{const e=E.e;e.rot=(e.rot+1)%4;e.eyes=e.eyes.map(([x,y,r])=>[+(1-y).toFixed(4),+x.toFixed(4),r]);E.ready=false;drawEdit()};
+$('eDark').onclick=()=>{E.e.light=Math.max(-4,E.e.light-1);drawEdit()};
+$('eLight').onclick=()=>{E.e.light=Math.min(4,E.e.light+1);drawEdit()};
+document.querySelectorAll('[data-tone]').forEach(b=>b.onclick=()=>{E.e.tone=b.dataset.tone;drawEdit()});
+$('eEye').onclick=()=>{E.eye=!E.eye;drawEdit()};
+$('eyeClear').onclick=()=>{E.e.eyes=[];drawEdit()};
+$('eyeSize').oninput=()=>{for(const c of E.e.eyes)c[2]=+$('eyeSize').value;drawEyes();drawEdit()}; // both eyes are about the same size
+$('eStage').onpointerdown=ev=>{if(!E?.eye||!E.ready)return;const b=$('eStage').getBoundingClientRect(),x=(ev.clientX-b.left)/b.width,y=(ev.clientY-b.top)/b.height,m=Math.min(b.width,b.height);
+  const hit=E.e.eyes.findIndex(([ex,ey,r])=>Math.hypot((ex-x)*b.width,(ey-y)*b.height)<=Math.max(r*m,18));
+  if(hit>=0)E.e.eyes.splice(hit,1);else if(E.e.eyes.length<20&&x>=0&&x<=1&&y>=0&&y<=1)E.e.eyes.push([+x.toFixed(4),+y.toFixed(4),+$('eyeSize').value]);drawEyes();drawEdit()};
+$('eStage').addEventListener('dragstart',ev=>ev.preventDefault());
+$('eCancel').onclick=closeEdit;
+const saveEdit=e=>{const {f,t}=E,i=f.i;if((edits.get(i)?.rot||0)!==(e?.rot||0))for(const k of [...crops.keys()])if(k.startsWith(i+'|'))crops.delete(k); // a crop no longer fits a turned picture
+  if(e)edits.set(i,e);else edits.delete(i);const id=size.photo;if(e&&id&&!sel.get(i)?.[id])change(i,id,1);t.refresh();t.draw();sum();closeEdit()};
+$('eNone').onclick=()=>saveEdit(null);
+$('eSave').onclick=()=>saveEdit(plain(E.e));
 function totals(){const by={};let price=0,known=true;
   for(const [i,m] of sel)for(const [id,c] of Object.entries(m)){const pg=files[i].kind==='doc'?pages[i]:1;(by[id]??={files:0,sheets:0,known:true});by[id].files++;by[id].sheets+=c*(pg||1);if(pg==null)by[id].known=false;
     const p=prod(id)?.price;if(!p||pg==null)known=false;else price+=p*pg*c}
   return{by,price,known:known&&sel.size>0}}
-function sum(){const t=totals();$('sum').textContent=sel.size?`נבחרו ${sel.size} קבצים`+(t.known?` · ${money(t.price)}`:''):'לחצו על קובץ כדי לבחור אותו';$('next').disabled=!sel.size;$('none').disabled=!sel.size}
+function sum(){const t=totals();$('sum').textContent=sel.size?`נבחרו ${sel.size} קבצים`+(t.known?` · ${money(t.price)}`:''):'לחצו על קובץ כדי לבחור אותו';$('next').disabled=!sel.size;$('none').disabled=!sel.size;
+  const any=tab!=='other'&&list.some(f=>sel.get(f.i)?.[activeId()]);$('plusAll').disabled=$('minusAll').disabled=!any;$('plusAll').hidden=$('minusAll').hidden=tab==='other'}
 function checkout(){step='checkout';const t=totals();
   $('summary').replaceChildren(el('tr',{},el('th',{textContent:'סוג'}),el('th',{textContent:'קבצים'}),el('th',{textContent:'הדפסות'})),
    ...Object.entries(t.by).map(([id,x])=>el('tr',{},el('td',{textContent:id==='other'?'לטיפול בדלפק':dims(prod(id)?.name)}),el('td',{textContent:x.files}),el('td',{textContent:id==='other'?'':x.known?x.sheets:'ייקבע בדלפק'}))),
    el('tr',{},el('th',{textContent:'סה״כ'}),el('th'),el('th',{textContent:t.known?money(t.price):'המחיר ייקבע בדלפק'})));
-  $('fillBox').hidden=![...sel.keys()].some(i=>files[i].kind==='photo');drawFill();show('checkout')}
-function drawFill(){document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך.';if(crops.size)$('fillNote').textContent+=' תמונות שחתכתם יודפסו לפי החיתוך.'}
+  $('fillBox').hidden=![...sel.keys()].some(i=>files[i].kind==='photo');
+  const papers=S.shop.papers||[];if(!papers.includes(paper))paper=papers[0]||'';$('paperBox').hidden=papers.length<2;
+  $('papers').replaceChildren(...papers.map(x=>el('button',{textContent:x,className:x===paper?'on':'',onclick:()=>{paper=x;checkout()}})));
+  let lows=0;for(const [i,m] of sel)if(Object.keys(m).some(k=>low(i,k)))lows++;
+  $('lowNote').textContent=lows?`שימו לב: ${lows===1?'תמונה אחת':lows+' תמונות'} באיכות נמוכה לגודל שנבחר, ועלולות לצאת מטושטשות.`:'';
+  drawWho();drawFill();show('checkout')}
+function drawFill(){document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));
+  document.querySelectorAll('[data-border]').forEach(b=>b.classList.toggle('on',b.dataset.border===border));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך.';if(crops.size)$('fillNote').textContent+=' תמונות שחתכתם יודפסו לפי החיתוך.'}
 async function finish(){welcome.skip=true;$('drives').dataset.sig='';await api('/api/reset',{}).catch(()=>{});reset();tick()}
 $('all').onclick=()=>{const id=activeId();list.forEach(f=>{if(!sel.get(f.i)?.[id])change(f.i,id,1)});document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
 $('none').onclick=()=>{sel.clear();crops.clear();document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
@@ -229,10 +326,15 @@ $('moreBtn').onclick=()=>more();$('next').onclick=checkout;$('cancel').onclick=f
 $('back').onclick=()=>{step='gallery';$('sendErr').textContent='';show('gallery')};
 $('bigClose').onclick=$('big').onclick=()=>{$('big').hidden=true;$('bigImg').removeAttribute('src')};
 document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{fill=b.dataset.fill==='1';drawFill()});
+document.querySelectorAll('[data-border]').forEach(b=>b.onclick=()=>{border=b.dataset.border;drawFill()});
+$('onlySel').onclick=()=>{onlySel=!onlySel;render()};
+const bump=d=>{const id=activeId();if(!id||id==='other')return;for(const f of list){const c=sel.get(f.i)?.[id];if(c)change(f.i,id,Math.max(1,c+d))}document.querySelectorAll('.tile').forEach(t=>t.draw());sum()};
+$('plusAll').onclick=()=>bump(1);$('minusAll').onclick=()=>bump(-1);
 $('send').onclick=async()=>{if(busy)return;
-  if(!$('cName').value.trim()&&!$('cPhone').value.trim()){$('sendErr').textContent='נא למלא שם או טלפון';return}
+  if(S.shop.details!=='none'&&detailsErr())return askDetails('checkout');
   busy=true;$('sendErr').textContent='';const lines=[];for(const [file,m] of sel)for(const [product,copies] of Object.entries(m))lines.push({file,product,copies,crop:crops.get(file+'|'+product)||null});
-  try{await api('/api/send',{session,lines,fill,name:$('cName').value,phone:$('cPhone').value});await tick()}catch(e){$('sendErr').textContent=e.message}busy=false};
+  const ed={};for(const i of sel.keys())if(edits.has(i))ed[i]=edits.get(i);
+  try{await api('/api/send',{session,lines,fill,paper,border,edits:ed,name:$('cName').value,phone:$('cPhone').value});await tick()}catch(e){$('sendErr').textContent=e.message}busy=false};
 $('setupForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/setup',{main:$('sMain').value,key:$('sKey').value,station:$('sName').value});tick()}catch(x){$('setupErr').textContent=x.message}};
 // --- on-screen keyboard: works by touch and mouse; a real keyboard keeps working too
 let kbFor=null,kbMode='he',leaving=false,pressed=false;

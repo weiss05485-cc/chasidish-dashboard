@@ -39,7 +39,8 @@ def _sheets(pages, area, dpi, product, fill):
     x, y, w, h = place(area, (product["w_mm"], product["h_mm"]), dpi)
     scale = min(1, MAX_DPI / max(dpi))
     for load in pages:
-        img = media.compose(load(), max(1, int(w * scale)), max(1, int(h * scale)), fill)
+        img = media.compose(load(), max(1, int(w * scale)), max(1, int(h * scale)), fill,
+                            product.get("border", "none"), dpi[0] * scale / 25.4)
         if product.get("gray"):
             img = img.convert("L").convert("RGB")
         yield (x, y, w, h), img
@@ -52,7 +53,8 @@ def export_jpg(pages, product, copies, fill, folder, stem):
         short, long = sorted(round(product[k] / 25.4 * 300) for k in ("w_mm", "h_mm"))
         for n, load in enumerate(pages, 1):
             img = load()
-            img = media.compose(img, *((long, short) if img.width > img.height else (short, long)), fill)
+            img = media.compose(img, *((long, short) if img.width > img.height else (short, long)), fill,
+                                product.get("border", "none"), 300 / 25.4)
             if product.get("gray"):
                 img = img.convert("L").convert("RGB")
             for c in range(1, copies + 1):

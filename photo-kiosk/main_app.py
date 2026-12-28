@@ -33,20 +33,31 @@ def product(pid, name, kind, w, h, **extra):
             "printer": "", "paper": "", "gray": False, **extra}
 
 
-def photo(pid, name, w, h):
-    return product(pid, name, "photo", w, h, printer=printing.JPG)
+def photo(pid, name, w, h, price=0):
+    return product(pid, name, "photo", w, h, printer=printing.JPG, price=price)
 
 
+def doc(pid, name, w, h, **extra):
+    return product(pid, name, "doc", w, h, printer=printing.JPG, **extra)
+
+
+DETAILS = ("both", "one", "none")  # what the customer must type before choosing: name and phone / one of them / nothing
 DEFAULTS = {
     "jpg_dir": "C:\\photo-jpg" if printing.IS_WINDOWS else "",
     "slip_printer": "", "slip_when": "arrive",  # arrive / printed / manual
+    "slip_copies": 1, "slip_note": "",
     "shop": "פוטו איכות", "currency": "₪", "auto_print": False, "keep_days": 30,
     "phone_enabled": True, "wifi_name": "", "wifi_password": "",
+    "details": "both", "next_number": 1,
+    "papers": [{"name": "מבריק", "code": "glossy"}, {"name": "מט", "code": "matte"}],
+    # sizes and prices as they were in the shop's previous system
     "products": [
-        photo("10x15", "10×15", 102, 152), photo("13x18", "13×18", 127, 178), photo("15x20", "15×20", 152, 203),
-        photo("20x30", "20×30", 203, 305), photo("a4photo", "A4 תמונה", 210, 297),
-        product("a4bw", "A4 שחור־לבן", "doc", 210, 297, gray=True),
-        product("a4color", "A4 צבע", "doc", 210, 297), product("a3color", "A3 צבע", "doc", 297, 420),
+        photo("10x15", "10×15", 102, 152, 1.6), photo("13x18", "13×18", 127, 178, 2.6),
+        photo("15x15", "15×15", 152, 152, 5), photo("15x20", "15×20", 152, 203, 6),
+        photo("15x21", "15×21", 152, 210, 6), photo("20x30", "20×30", 203, 305, 16),
+        photo("30x45", "30×45", 305, 457, 35), photo("a4photo", "A4 תמונה", 210, 297),
+        doc("a4bw", "A4 שחור־לבן", 210, 297, gray=True), doc("a4color", "A4 צבע", 210, 297),
+        doc("a3color", "A3 צבע", 297, 420),
     ],
 }
 
@@ -97,7 +108,8 @@ class Shop:
         self.orders.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.jobs, self.slips = queue.Queue(), queue.Queue()
-        self.settings = {**DEFAULTS, **read_json(self.data / "settings.json", {})}
+        saved = read_json(self.data / "settings.json", {})
+        self.settings = {**DEFAULTS, **saved}
         if self.settings["shop"] == "פוטו":  # the placeholder of earlier versions
             self.settings["shop"] = DEFAULTS["shop"]
         if not self.settings.get("key"):
@@ -122,6 +134,9 @@ class Shop:
                     for line in order["lines"]:  # was interrupted: let the operator decide
                         if line["state"] in ("queued", "printing"):
                             line["state"], line["error"] = "error", "ההדפסה הופסקה באמצע, בדקו מה כבר יצא"
+        if "next_number" not in saved:  # earlier versions started again from 1 every day
+            self.settings["next_number"] = max((o.get("number", 0) for o in self.live.values()), default=0) + 1
+            self.save_settings()
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.slip_worker, daemon=True).start()
         threading.Thread(target=self.cleaner, daemon=True).start()
@@ -155,14 +170,33 @@ class Shop:
     def product(self, pid):
         return next((p for p in self.settings["products"] if p["id"] == pid), None)
 
+    def paper_code(self, order):
+        code = next((x["code"] for x in self.settings["papers"] if x["name"] == order.get("paper")), "")
+        return ascii_name(code, "") if code else ""
+
+    def details_missing(self, name, phone):
+        """Hebrew message when the shop's rule for customer details is not met, else ''."""
+        rule = self.settings["details"]
+        if rule == "both" and not (name and phone):
+            return "נא למלא שם וטלפון"
+        if rule == "one" and not (name or phone):
+            return "נא למלא שם או טלפון"
+        return ""
+
     # --- receiving
     def create(self, body, **extra):
         files, lines = body.get("files"), body.get("lines")
         if not isinstance(files, list) or not isinstance(lines, list) or not files or not lines \
                 or len(files) > 5000 or len(lines) > 20000:
             raise HttpError(400, "הזמנה ריקה או גדולה מדי")
+        papers = [x["name"] for x in self.settings["papers"]]
+        paper = text(body.get("paper"), 40)
+        border = body.get("border") or "none"
+        if border not in media.BORDERS:
+            raise HttpError(400, "מסגרת לא תקינה")
         order = {"station": text(body.get("station"), 40), "name": text(body.get("name"), 60),
                  "phone": text(body.get("phone"), 30), "fill": bool(body.get("fill", True)),
+                 "paper": paper if paper in papers else (papers[0] if papers else ""), "border": border,
                  "status": "uploading", "total": None, "files": [], "lines": [],
                  "created": datetime.now().isoformat(timespec="seconds"), **extra}
         for n, f in enumerate(files):
@@ -170,9 +204,13 @@ class Shop:
             kind = media.kind(name)
             if not kind:
                 raise HttpError(400, f"סוג קובץ לא נתמך: {name}")
+            try:
+                edit = media.clean_edit(f.get("edit")) if kind == "photo" else None
+            except ValueError:
+                raise HttpError(400, "עריכה לא תקינה") from None
             order["files"].append({"name": name, "kind": kind, "stored": f"{n + 1:04d}_{safe_name(name)}",
                                    "size": number(f.get("size"), 0, 2**40, True), "received": False,
-                                   "pages": 1 if kind == "photo" else None, "error": ""})
+                                   "pages": 1 if kind == "photo" else None, "error": "", "edit": edit})
         for ln in lines:
             if not isinstance(ln, dict):
                 raise HttpError(400, "בקשה לא תקינה")
@@ -187,12 +225,15 @@ class Shop:
                                    "copies": number(ln.get("copies"), 1, 999, True),
                                    "crop": crop_rect(ln.get("crop")) if kind == "photo" else None,
                                    "state": "manual" if kind == "other" else "pending", "error": ""})
-        with self.lock:
+        order["edited"] = any(f["edit"] for f in order["files"]) or any(ln["crop"] for ln in order["lines"])
+        with self.lock:  # one running number for all the stations, like the shop's previous system
             day = datetime.now().strftime("%Y%m%d")
-            used = [int(d.name.split("-")[1]) for d in self.orders.iterdir()
-                    if ORDER_RE.fullmatch(d.name) and d.name.startswith(day)]
-            order["number"] = max(used, default=0) + 1
-            order["id"] = f"{day}-{order['number']:03d}"
+            n = max(1, int(self.settings["next_number"]))
+            while (self.orders / f"{day}-{n:03d}").exists():
+                n += 1
+            self.settings["next_number"] = n + 1
+            self.save_settings()
+            order["number"], order["id"] = n, f"{day}-{n:03d}"
             (self.orders / order["id"] / "files").mkdir(parents=True)
             self.save(order)
             self.live[order["id"]] = order
@@ -205,8 +246,9 @@ class Shop:
         sizes = [number(f.get("size") if isinstance(f, dict) else None, 1, 2**40, True) for f in files]
         if max(sizes, default=0) > PHONE_MAX_FILE:
             raise HttpError(400, "אחד הקבצים גדול מדי לשליחה מהטלפון")
-        if not text(body.get("name"), 60) and not text(body.get("phone"), 30):
-            raise HttpError(400, "נא למלא שם או טלפון")
+        missing = self.details_missing(text(body.get("name"), 60), text(body.get("phone"), 30))
+        if missing:
+            raise HttpError(400, missing)
         if shutil.disk_usage(self.orders).free < sum(sizes) + 2 * 2**30 or sum(
                 o["status"] == "uploading" and "secret" in o for o in list(self.live.values())) >= PHONE_MAX_UPLOADING:
             raise HttpError(503, "אי אפשר לקבל הזמנות מהטלפון כרגע, פנו לדלפק")
@@ -316,8 +358,9 @@ class Shop:
             if not order:
                 continue
             try:
-                printing.print_slip(self.settings["slip_printer"], lambda w: slip.render(order, self.settings, w),
-                                    f"פתק הזמנה {order['number']}", self.data / "print_output")
+                for _ in range(self.settings["slip_copies"]):
+                    printing.print_slip(self.settings["slip_printer"], lambda w: slip.render(order, self.settings, w),
+                                        f"פתק הזמנה {order['number']}", self.data / "print_output")
                 order["slip"] = {"state": "printed", "error": ""}
             except Exception as e:
                 log.exception("slip failed")
@@ -337,25 +380,31 @@ class Shop:
             if not p:
                 raise media.MediaError("גודל ההדפסה נמחק מההגדרות")
             path = self.printable(order, n)
-            if order["files"][n]["kind"] == "doc":
+            f = order["files"][n]
+            if f["kind"] == "photo":  # paper type and frame are the customer's choice for the whole order
+                p = {**p, "border": order.get("border", "none")}
+            if f["kind"] == "doc":
                 dpi = min(printing.MAX_DPI, 300)
                 px = int(max(p["w_mm"], p["h_mm"]) / 25.4 * dpi)
                 pages = [lambda i=i: media.pdf_page(path, i, px) for i in range(media.pdf_page_count(path))]
                 fill = False
             else:
-                crop = ln.get("crop")
-                pages = [lambda: media.crop_photo(media.open_photo(path), crop)]
+                crop, edit = ln.get("crop"), f.get("edit")
+                pages = [lambda: media.crop_photo(media.apply_edit(media.open_photo(path), edit), crop)]
                 fill = bool(crop) or order["fill"]  # a cropped picture already has the paper's shape
             ln["via"] = "jpg" if p["printer"] == printing.JPG else "printer"
             if ln["via"] == "jpg":
                 folder = self.export_dir(order)
                 order["jpg"] = str(folder)
                 size = ascii_name(p["name"], f"{p['w_mm']:g}x{p['h_mm']:g}mm")
+                if f["kind"] == "photo" and self.paper_code(order):  # e.g. 10x15_matte
+                    size += "_" + self.paper_code(order)
                 stem = ascii_name(Path(order["files"][n]["name"]).stem, "photo")
                 printing.export_jpg(pages, p, ln["copies"], fill, folder / size, f"{order['lines'].index(ln) + 1:03d}_{stem}")
             else:
-                printing.print_pages(pages, p, ln["copies"], fill,
-                                     f"הזמנה {order['number']} - {order['files'][n]['name']}", self.data / "print_output")
+                printing.print_pages(pages, p, ln["copies"], fill, " - ".join(
+                    x for x in (f"הזמנה {order['number']}", order.get("paper") if f["kind"] == "photo" else "", f["name"]) if x),
+                    self.data / "print_output")
             ln["state"], ln["error"] = "printed", ""
         except Exception as e:
             if not isinstance(e, media.MediaError):
@@ -415,6 +464,18 @@ class Shop:
         slip_when = body.get("slip_when", self.settings["slip_when"])
         if slip_when not in ("arrive", "printed", "manual"):
             raise HttpError(400, "מועד הדפסת הפתק לא תקין")
+        papers, names = [], set()
+        for i, x in enumerate(body.get("papers", self.settings["papers"]) or []):
+            name = text(x.get("name"), 30) if isinstance(x, dict) else ""
+            if not name:
+                continue
+            if name in names:
+                raise HttpError(400, "סוג נייר כפול")
+            names.add(name)
+            papers.append({"name": name, "code": ascii_name(text(x.get("code"), 30) or name, f"paper{i + 1}")})
+        details = body.get("details", self.settings["details"])
+        if details not in DETAILS:
+            raise HttpError(400, "הגדרת פרטי הלקוח לא תקינה")
         jpg_dir = Path(text(body.get("jpg_dir"), 200) or self.settings["jpg_dir"])
         try:
             if not jpg_dir.is_absolute():
@@ -429,7 +490,11 @@ class Shop:
                "slip_printer": text(body.get("slip_printer", self.settings["slip_printer"]), 200), "exit_code": exit_code, "shop": text(body.get("shop"), 60) or DEFAULTS["shop"], "currency": text(body.get("currency"), 5) or "₪",
                "auto_print": bool(body.get("auto_print")), "keep_days": number(body.get("keep_days"), 0, 3650, True),
                "phone_enabled": bool(body.get("phone_enabled")), "wifi_name": text(body.get("wifi_name"), 32),
-               "wifi_password": text(body.get("wifi_password"), 63), "products": products}
+               "wifi_password": text(body.get("wifi_password"), 63), "products": products, "papers": papers,
+               "details": details, "slip_note": text(body.get("slip_note", self.settings["slip_note"]), 120),
+               "slip_copies": number(body.get("slip_copies", self.settings["slip_copies"]), 1, 3, True)}
+        if "next_number" in body:  # sent only when staff changed it, so a stale page cannot set the count back
+            new["next_number"] = number(body["next_number"], 1, 9_999_999, True)
         with self.lock:
             self.settings.update(new)
             self.save_settings()
@@ -496,7 +561,8 @@ class MainHandler(Handler):
         if method == "GET" and path == "config":
             s = shop.settings
             keep = ("id", "name", "kind", "price", "w_mm", "h_mm")
-            return self.send_json({"shop": s["shop"], "currency": s["currency"],
+            return self.send_json({"shop": s["shop"], "currency": s["currency"], "details": s["details"],
+                                   "papers": [x["name"] for x in s["papers"]],
                                    # the address this station really reached us on, so phones can too
                                    **({} if phone else {"exit_code": s["exit_code"], "phone": phone_info(
                                        s, f"{self.connection.getsockname()[0]}:{self.server.server_port}")}),
@@ -551,7 +617,7 @@ class MainHandler(Handler):
                 if not cache.exists():
                     with self.thumbs:
                         try:
-                            data = media.thumbnail(shop.printable(order, n), size, crop)
+                            data = media.thumbnail(shop.printable(order, n), size, crop, order["files"][n].get("edit"))
                         except media.MediaError as e:
                             raise HttpError(422, str(e)) from e
                     cache.parent.mkdir(exist_ok=True)

@@ -24,19 +24,21 @@ label{display:block;font-weight:600;margin:16px 0 6px}label+input,label+select{w
 .top{background:var(--brand);margin:0 -16px 16px;padding:10px;text-align:center}.top img{height:92px;display:block;margin:auto}.err:not(:empty){background:var(--warn-soft);border-radius:8px;padding:8px 12px}#up,#done,#fatal{min-height:72vh}
 </style></head><body>
 <div class="top"><img src="/logo.png" alt="פוטו איכות"></div>
-<main id="edit" hidden><h1 id="title"></h1><p>בוחרים תמונות או מסמכים, קובעים גודל וכמות, ושולחים לדלפק.</p>
+<main id="edit" hidden><h1 id="title"></h1><p>ממלאים פרטים, בוחרים תמונות או מסמכים, קובעים גודל וכמות, ושולחים לדלפק.</p>
+ <div id="who"><label for="name">שם פרטי ומשפחה</label><input id="name" maxlength="60" autocomplete="name"><label for="tel">טלפון</label><input id="tel" type="tel" maxlength="20" dir="ltr" autocomplete="tel"><div style="height:16px"></div></div>
  <button class="pick" id="pick">בחירת תמונות וקבצים</button><input type="file" id="file" multiple hidden>
  <p class="err" id="note"></p>
  <div id="rest" hidden><div id="allBox"><label for="allSize">גודל לכל התמונות</label><select id="allSize"></select></div><div id="items"></div>
- <div id="fillBox"><label>התאמת התמונה לנייר</label><div class="two"><button data-fill="1">מילוי הנייר</button><button data-fill="0">תמונה שלמה</button></div><p id="fillNote" style="margin:6px 0 0"></p></div>
- <label for="name">שם</label><input id="name" maxlength="60" autocomplete="name"><label for="tel">טלפון</label><input id="tel" type="tel" maxlength="20" dir="ltr" autocomplete="tel">
+ <div id="fillBox"><label>התאמת התמונה לנייר</label><div class="two"><button data-fill="1">מילוי הנייר</button><button data-fill="0">תמונה שלמה</button></div><p id="fillNote" style="margin:6px 0 0"></p>
+ <div id="paperBox"><label for="paper">סוג נייר</label><select id="paper"></select></div>
+ <label for="border">מסגרת</label><select id="border"><option value="none">ללא מסגרת</option><option value="white">מסגרת לבנה</option><option value="line">מסגרת לבנה עם קו שחור</option></select></div>
  <div id="bar"><div id="sum"></div><button class="go" id="send">שליחה להדפסה</button></div></div></main>
 <main id="up" class="full" hidden><h1>שולחים את הקבצים</h1><p>נא להשאיר את הדף פתוח ואת הטלפון מחובר ל־Wi-Fi.</p><progress id="prog" max="100"></progress><p id="pct" style="margin-top:12px"></p></main>
 <main id="done" class="full" hidden><p>מספר ההזמנה שלך</p><div id="num"></div><h1 style="margin-top:20px">ההזמנה התקבלה</h1><p id="price"></p><button id="again">הזמנה נוספת</button></main>
 <main id="fatal" class="full" hidden><h1 id="fatalText"></h1></main>
 <script>
 const $=id=>document.getElementById(id),KEY=location.pathname.split('/').pop();
-const PHOTO='jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp gif psd jp2 tga ppm cr2 cr3 crw nef nrw arw srf sr2 dng orf rw2 raf pef srw raw 3fr iiq erf mrw x3f kdc dcr mos rwl'.split(' '),DOC='pdf doc docx docm odt rtf txt xls xlsx xlsm ods csv ppt pptx pptm pps ppsx odp'.split(' ');
+const PHOTO='3fr arw avif bmp cr2 cr3 crw dcr dds dib dng emf erf gif heic heif hif icns iiq j2k jfif jp2 jpe jpeg jpf jpg jpx kdc mos mrw nef nrw orf pbm pcx pef pgm png ppm psd qoi raf ras raw rgb rw2 rwl sgi sr2 srf srw tga tif tiff webp wmf x3f'.split(' '),DOC='ai csv doc docm docx dot dotx odg odp ods odt ott pdf pot potx pps ppsx ppt pptm pptx pub rtf txt vsd vsdx wpd wps xls xlsb xlsm xlsx xlt xltx'.split(' ');
 const MIME={'image/jpeg':'jpg','image/png':'png','image/heic':'heic','image/heif':'heif','image/webp':'webp','application/pdf':'pdf'};
 let C,items=[],fill=true,size={},busy=false;
 const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069');
@@ -51,7 +53,11 @@ function req(method,path,body,order,onprog){return new Promise((ok,no)=>{const x
   x.send(body===undefined?null:body instanceof Blob?body:JSON.stringify(body))})}
 async function retry(f){for(let i=0;;i++){try{return await f()}catch(e){if(e.final||i>=4)throw e;await wait(1500*(i+1))}}}
 const options=(k,cur)=>products(k).map(p=>new Option(dims(p.name)+(p.price?' · '+money(p.price)+(k==='doc'?' לעמוד':''):''),p.id,false,p.id===cur));
-$('pick').onclick=()=>$('file').click();
+function detailsErr(){const r=C.details,n=$('name').value.trim(),ph=$('tel').value.replace(/\D/g,'');
+  if(ph&&(ph.length<9||ph.length>13))return 'מספר הטלפון לא נראה שלם';
+  if(r==='both'&&!(n&&ph))return !n?'נא למלא שם':'נא למלא מספר טלפון';
+  if(r==='one'&&!(n||ph))return 'נא למלא שם או טלפון';return ''}
+$('pick').onclick=()=>{const m=detailsErr();if(m){$('note').textContent=m;(m.includes('טלפון')&&$('name').value.trim()?$('tel'):$('name')).focus();return}$('note').textContent='';$('file').click()};
 $('file').onchange=()=>{const skipped=[];for(const f of $('file').files){
   let name=f.name||'file',ext=name.includes('.')?name.split('.').pop().toLowerCase():'';if(!PHOTO.includes(ext)&&!DOC.includes(ext)&&MIME[f.type]){ext=MIME[f.type];name+='.'+ext}
   const kind=PHOTO.includes(ext)?'photo':DOC.includes(ext)?'doc':null;
@@ -69,15 +75,15 @@ function draw(){$('rest').hidden=!items.length;const ph=items.some(i=>i.kind==='
   document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך, ייתכנו שוליים לבנים.'}
 $('allSize').onchange=()=>{size.photo=$('allSize').value;items.filter(i=>i.kind==='photo').forEach(i=>{i.product=i.sel.value=size.photo});draw()};
 document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{fill=b.dataset.fill==='1';draw()});
-$('send').onclick=async()=>{if(busy)return;if(!$('name').value.trim()&&!$('tel').value.trim()){$('note').textContent='נא למלא שם או טלפון';$('name').focus();$('sum').textContent='נא למלא שם או טלפון';return}
+$('send').onclick=async()=>{if(busy)return;const miss=detailsErr();if(miss){$('note').textContent=miss;scrollTo(0,0);$('name').focus();return}
   busy=true;$('note').textContent='';show('up');const total=items.reduce((a,i)=>a+i.f.size,0);let before=0;
   const prog=n=>{const p=Math.min(100,Math.round((before+n)/total*100));$('prog').value=p;$('pct').textContent=p+'%'};prog(0);
-  try{const o=await req('POST','orders',{name:$('name').value,phone:$('tel').value,fill,files:items.map(i=>({name:i.name,size:i.f.size})),lines:items.map((i,n)=>({file:n,product:i.product,copies:i.copies}))});
+  try{const o=await req('POST','orders',{name:$('name').value,phone:$('tel').value,fill,paper:$('paper').value,border:$('border').value,files:items.map(i=>({name:i.name,size:i.f.size})),lines:items.map((i,n)=>({file:n,product:i.product,copies:i.copies}))});
     for(let n=0;n<items.length;n++){await retry(()=>req('PUT',`orders/${o.id}/files/${n}`,items[n].f,o.secret,prog));before+=items[n].f.size;prog(0)}
     const r=await retry(()=>req('POST',`orders/${o.id}/commit`,{},o.secret));$('num').textContent=r.number;$('price').textContent=r.total!=null?'לתשלום בדלפק: '+money(r.total):'המחיר ייקבע בדלפק.';
     items.forEach(i=>i.url&&URL.revokeObjectURL(i.url));items=[];$('items').replaceChildren();draw();show('done')}
   catch(e){show('edit');$('note').textContent=e.message}busy=false};
 $('again').onclick=()=>show('edit');
 addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
-retry(()=>req('GET','config')).then(c=>{C=c;for(const k of ['photo','doc'])size[k]=products(k)[0]?.id;$('allSize').append(...options('photo',size.photo));$('title').textContent='הדפסת תמונות';draw();show('edit')}).catch(e=>{$('fatalText').textContent=e.message;show('fatal')});
+retry(()=>req('GET','config')).then(c=>{C=c;$('who').hidden=C.details==='none';$('paper').append(...(C.papers||[]).map(x=>new Option(x,x)));$('paperBox').hidden=(C.papers||[]).length<2;for(const k of ['photo','doc'])size[k]=products(k)[0]?.id;$('allSize').append(...options('photo',size.photo));$('title').textContent='הדפסת תמונות';draw();show('edit')}).catch(e=>{$('fatalText').textContent=e.message;show('fatal')});
 </script></body></html>

@@ -7,7 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageDraw, ImageEnhance, ImageOps
 
 try:
     import pillow_heif
@@ -22,9 +22,13 @@ import pypdfium2 as pdfium
 
 Image.MAX_IMAGE_PIXELS = 250_000_000  # large scans are legitimate; still guards against bombs
 
-PHOTO = set("jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp gif psd jp2 tga ppm".split())
+PHOTO = set("jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp dib gif psd jp2 j2k jpx jpf tga ppm pgm pbm "
+            "pcx sgi rgb ras icns qoi dds emf wmf".split())
 RAW = set("cr2 cr3 crw nef nrw arw srf sr2 dng orf rw2 raf pef srw raw 3fr iiq erf mrw x3f kdc dcr mos rwl".split())
-OFFICE = set("doc docx docm odt rtf txt xls xlsx xlsm ods csv ppt pptx pptm pps ppsx odp".split())
+# Illustrator files are PDFs inside (since CS); read like PDF.
+PDFLIKE = {"pdf", "ai"}
+OFFICE = set("doc docx docm dot dotx odt ott rtf txt wps wpd xls xlsx xlsm xlsb xlt xltx ods csv "
+             "ppt pptx pptm pps ppsx pot potx odp odg vsd vsdx pub".split())
 # Never offered nor accepted: things that could run on the shop's computers.
 BLOCKED = set("exe msi msix appx bat cmd com scr pif ps1 vbs vbe js jse wsf wsh hta jar lnk url reg dll sys "
               "cpl inf ini db ico chm iso img vhd vhdx html htm xhtml mht svg one appref-ms".split())
@@ -48,7 +52,7 @@ def kind(name):
     e = ext(name)
     if e in PHOTO or e in RAW:
         return "photo"
-    if e == "pdf" or e in OFFICE:
+    if e in PDFLIKE or e in OFFICE:
         return "doc"
     if not e or e in BLOCKED or e in SIDECAR:
         return None
@@ -188,26 +192,124 @@ def crop_photo(img, crop):
                      max(top + 1, min(img.height, round((y + h) * img.height)))))
 
 
-def thumbnail(path, size=320, crop=None):
+def is_pdf(name):
+    return ext(str(name)) in PDFLIKE
+
+
+def photo_size(path):
+    """(width, height) of the upright picture, read from the file header when possible."""
+    try:
+        if ext(str(path)) in RAW:
+            if rawpy is None:
+                return None
+            with rawpy.imread(str(path)) as raw:
+                w, h = raw.sizes.width, raw.sizes.height
+                return (h, w) if raw.sizes.flip in (5, 6) else (w, h)
+        with Image.open(path) as img:
+            w, h = img.size
+            return (h, w) if img.getexif().get(0x0112) in (5, 6, 7, 8) else (w, h)
+    except Exception as e:
+        raise MediaError("הקובץ פגום או בפורמט שלא נתמך") from e
+
+
+# --- the customer's own edits: turn, light, colour and red eyes
+TONES = ("color", "bw", "sepia")
+
+
+def clean_edit(value):
+    """Checked copy of an edit, or None when it changes nothing. Raises ValueError when malformed."""
+    if value in (None, {}):
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("edit")
+    rot, light, tone, eyes = value.get("rot", 0), value.get("light", 0), value.get("tone", "color"), value.get("eyes", [])
+    if not (isinstance(rot, int) and 0 <= rot <= 3 and isinstance(light, int) and -4 <= light <= 4
+            and tone in TONES and isinstance(eyes, list) and len(eyes) <= 20):
+        raise ValueError("edit")
+    clean = []
+    for e in eyes:
+        if not (isinstance(e, list) and len(e) == 3 and all(isinstance(v, (int, float)) for v in e)):
+            raise ValueError("edit")
+        x, y, r = (float(v) for v in e)
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0.003 <= r <= 0.2):
+            raise ValueError("edit")
+        clean.append([round(x, 4), round(y, 4), round(r, 4)])
+    edit = {"rot": rot, "light": light, "tone": tone, "eyes": clean}
+    return None if edit == {"rot": 0, "light": 0, "tone": "color", "eyes": []} else edit
+
+
+def _fix_eyes(img, eyes):
+    import numpy as np
+    a = np.asarray(img, dtype=np.int16).copy()
+    hgt, wid = a.shape[:2]
+    for x, y, r in eyes:
+        rad = max(2, r * min(wid, hgt))
+        cx, cy = x * wid, y * hgt
+        x0, x1 = max(0, int(cx - rad)), min(wid, int(cx + rad) + 1)
+        y0, y1 = max(0, int(cy - rad)), min(hgt, int(cy + rad) + 1)
+        if x0 >= x1 or y0 >= y1:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        part = a[y0:y1, x0:x1]
+        red, green, blue = part[..., 0], part[..., 1], part[..., 2]
+        rest = (green + blue) // 2
+        mask = ((xx - cx) ** 2 + (yy - cy) ** 2 <= rad * rad) & (red > rest * 1.4) & (red > 60)
+        red[mask] = rest[mask]
+    return Image.fromarray(a.astype(np.uint8), "RGB")
+
+
+def apply_edit(img, edit):
+    """The customer's edit on an upright RGB picture. Eye positions are fractions of the turned picture."""
+    if not edit:
+        return img
+    if edit["rot"]:
+        img = img.rotate(-90 * edit["rot"], expand=True)  # clockwise
+    if edit["eyes"]:
+        img = _fix_eyes(img, edit["eyes"])
+    if edit["tone"] != "color":
+        gray = ImageOps.grayscale(img)
+        img = gray.convert("RGB") if edit["tone"] == "bw" else ImageOps.colorize(gray, "#1e140a", "#fff8ec", "#9b7b56")
+    if edit["light"]:
+        img = ImageEnhance.Brightness(img).enhance(1 + 0.12 * edit["light"])
+    return img
+
+
+def thumbnail(path, size=320, crop=None, edit=None):
     """JPEG bytes for a photo or PDF."""
-    if ext(str(path)) == "pdf":
+    if is_pdf(path):
         img = pdf_page(path, 0, size)
     else:
-        img = crop_photo(open_photo(path, int(size / min(crop[2:])) if crop else size), crop)
+        img = crop_photo(apply_edit(open_photo(path, int(size / min(crop[2:])) if crop else size), edit), crop)
     img.thumbnail((size, size))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=82)
     return out.getvalue()
 
 
-def compose(img, w, h, fill):
+BORDERS = ("none", "white", "line")
+BORDER_MM, LINE_MM = 4, 0.4
+
+
+def compose(img, w, h, fill, border="none", px_per_mm=0):
     """Place img on a w*h px sheet, turning it when that matches the sheet better.
-    fill=True covers the sheet and crops the excess; False shows everything with white margins."""
+    fill=True covers the sheet and crops the excess; False shows everything with white margins.
+    border "white" keeps a white frame around the picture, "line" adds a thin black line around it."""
     if img.width != img.height and w != h and (img.width > img.height) != (w > h):
         img = img.transpose(Image.Transpose.ROTATE_90)
+    m = round(BORDER_MM * px_per_mm) if border in ("white", "line") and px_per_mm else 0
+    m = min(m, (min(w, h) - 2) // 4)
+    iw, ih = w - 2 * m, h - 2 * m
     if fill:
-        return ImageOps.fit(img, (w, h), Image.Resampling.LANCZOS)
-    fitted = ImageOps.contain(img, (w, h), Image.Resampling.LANCZOS)
+        pic = ImageOps.fit(img, (iw, ih), Image.Resampling.LANCZOS)
+        if not m:
+            return pic
+    else:
+        pic = ImageOps.contain(img, (iw, ih), Image.Resampling.LANCZOS)
     sheet = Image.new("RGB", (w, h), "white")
-    sheet.paste(fitted, ((w - fitted.width) // 2, (h - fitted.height) // 2))
+    x, y = (w - pic.width) // 2, (h - pic.height) // 2
+    sheet.paste(pic, (x, y))
+    if border == "line" and m:
+        line = max(1, round(LINE_MM * px_per_mm))
+        ImageDraw.Draw(sheet).rectangle((x - line, y - line, x + pic.width + line - 1, y + pic.height + line - 1),
+                                        outline="black", width=line)
     return sheet

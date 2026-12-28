@@ -39,10 +39,25 @@ def summary(order):
     return list(sizes.items()), manual
 
 
+BORDER_TEXT = {"none": "ללא מסגרת", "white": "מסגרת לבנה", "line": "מסגרת לבנה וקו שחור"}
+
+
+def options(order):
+    """The customer's choices that matter at the counter, one short line each."""
+    if not any(f["kind"] == "photo" for f in order["files"]):
+        return []
+    lines = [f"נייר {order['paper']}"] if order.get("paper") else []
+    lines.append("מילוי הנייר" if order["fill"] else "תמונה שלמה (FIT)")
+    lines.append(BORDER_TEXT.get(order.get("border", "none"), ""))
+    if order.get("edited"):
+        lines.append("בוצעה עריכה בתמונות")
+    return lines
+
+
 def render(order, settings, width):
     """Black on white picture, exactly `width` px wide and as tall as needed."""
     u = width / 100
-    img = Image.new("L", (width, int(u * (225 + 9 * len(order["lines"])))), 255)
+    img = Image.new("L", (width, int(u * (380 + 10 * len(order["lines"])))), 255)
     d = ImageDraw.Draw(img)
     y = 2 * u
 
@@ -74,6 +89,12 @@ def render(order, settings, width):
         y += 11 * u
     put(f"{datetime.fromisoformat(order['created']):%d/%m/%Y %H:%M} · {order['station']}", 50, 5, False, "ma")
     y += 7 * u
+    chosen = options(order)
+    if chosen:
+        rule()
+        for text in chosen:
+            put(text, 50, 6.5, True, "ma")
+            y += 9 * u
     rule()
     sizes, manual = summary(order)
     for name, count in sizes:
@@ -90,5 +111,19 @@ def render(order, settings, width):
     y += 10 * u
     put("לתשלום", 99, 7, limit=55)
     put(f"{order['total']:g} {settings['currency']}" if order["total"] is not None else "בדלפק", 1, 7.5, True, "la", 45)
-    y += 14 * u
+    y += 12 * u
+    rule()
+    put("נא לגשת לקופה לתשלום", 50, 7.5, True, "ma")
+    y += 11 * u
+    note_font, line = _font(max(8, int(5.5 * u)), False), ""
+    for word in settings.get("slip_note", "").split() + [None]:  # the shop's own message, wrapped
+        if word is not None and (not line or note_font.getlength(visual(f"{line} {word}")) <= 96 * u):
+            line = f"{line} {word}".strip()
+            continue
+        if line:
+            put(line, 50, 5.5, False, "ma")
+            y += 8 * u
+        line = word or ""
+    put(f"תודה שבחרת {settings['shop']}", 50, 6.5, False, "ma")
+    y += 12 * u
     return img.crop((0, 0, width, int(y))).point(lambda v: 255 if v > 150 else 0)
