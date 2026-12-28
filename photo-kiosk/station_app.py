@@ -10,8 +10,10 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
+import decor
 import media
 from web_common import (ROOT, Handler, HttpError, Server, close_kiosk, log, open_url, read_json, setup_logging,
                         write_json)
@@ -90,7 +92,7 @@ class Remote:
         host, _, port = address.partition(":")
         self.host, self.port, self.key = host, int(port or 8377), key
 
-    def call(self, method, path, body=None, length=None, timeout=60):
+    def call(self, method, path, body=None, length=None, timeout=60, raw=False):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
         try:
             headers = {"X-Key": self.key}
@@ -100,7 +102,10 @@ class Remote:
                 body = json.dumps(body or {}).encode()
             conn.request(method, "/api/station/" + path, body, headers)
             r = conn.getresponse()
-            data = json.loads(r.read() or b"{}")
+            data = r.read()
+            if raw and r.status == 200:
+                return data
+            data = json.loads(data or b"{}")
         except (OSError, http.client.HTTPException, ValueError) as e:
             raise ConnectionError("אין חיבור למחשב הראשי") from e
         finally:
@@ -139,7 +144,7 @@ class Station:
         self.drives = Drives(list(folders))
         self.lock = threading.RLock()
         self.shop, self.online, self.problem = None, False, ""
-        self.session = 0
+        self.session, self.frames = 0, {}
         self.wrong_codes, self.locked_until = 0, 0.0
         self.quit = lambda: None  # set by main()
         self.clear()
@@ -149,6 +154,7 @@ class Station:
         with self.lock:
             self.session += 1
             self.drive, self.files, self.scanned, self.thumbs, self.sending = None, [], False, {}, None
+            self.base = None
 
     def remote(self):
         return Remote(self.config["main"], self.config["key"])
@@ -165,6 +171,8 @@ class Station:
         if code and code != self.config.get("exit_code"):
             self.config = {**self.config, "exit_code": code}
             write_json(self.config_path, self.config)  # so it also works while the main computer is off
+        if shop.get("frames") != (self.shop or {}).get("frames"):
+            self.frames = {}  # the shop added or changed a frame
         self.shop, self.online, self.problem = shop, True, ""
 
     def check_exit(self, code):
@@ -216,7 +224,8 @@ class Station:
                     "online": self.online, "problem": self.problem, "shop": self.shop, "session": self.session,
                     "drives": [{"id": k, "label": d["label"], "path": d["path"]} for k, d in drives.items()],
                     "drive": self.drive, "exit_needs_code": bool(self.config.get("exit_code")), "present": self.drive in drives, "scanned": self.scanned,
-                    "count": len(self.files), "sending": self.sending}
+                    "count": len(self.files), "sending": self.sending,
+                    "fonts": [{k: f[k] for k in ("id", "name")} for f in decor.fonts()]}
 
     def open(self, drive_id):
         drive = self.drives.now().get(drive_id)
@@ -243,10 +252,33 @@ class Station:
                 raise HttpError(404, "הקובץ לא זמין")
             return self.files[n]
 
+    def frame(self, frame_id):
+        """Picture of a decorative frame. The main computer draws it, so the shop's own frames show too."""
+        if frame_id not in self.frames:
+            try:
+                data = self.remote().call("GET", "frame/" + urllib.parse.quote(frame_id), timeout=8, raw=True)
+            except (ConnectionError, HttpError):
+                return None
+            if len(self.frames) > 200:
+                self.frames.clear()
+            self.frames[frame_id] = data
+        return self.frames[frame_id]
+
     def thumbnail(self, session, n, size, edit=None):
         f = self.file(session, n)
         cache = self.thumbs  # in memory only: nothing of the customer's stays on the station's disk
         key = (n, size, json.dumps(edit, sort_keys=True))
+        if size > 1000 and edit and f["kind"] == "photo":
+            # the edit window asks again on every change: keep the opened picture, not every result
+            with self.lock:
+                held = self.base if self.base and self.base[0] == (self.session, n) else None
+            if not held:
+                held = ((session, n), media.open_photo(f["path"], size))
+                held[1].thumbnail((size, size))
+                with self.lock:
+                    if session == self.session:
+                        self.base = held
+            return media.thumbnail(None, size, edit=edit, base=held[1])
         if key not in cache:
             data = media.thumbnail(f["path"], size, edit=edit if f["kind"] == "photo" else None)
             if len(cache) > 3000:
@@ -358,6 +390,12 @@ class StationHandler(Handler):
                 with st.lock:
                     return self.send_json({"session": st.session, "files": [
                         {k: f[k] for k in ("name", "kind", "folder", "mtime", "size")} for f in st.files]})
+            m = re.fullmatch(rf"/api/(frame|font)/({decor.ID})", path)
+            if m:
+                data = st.frame(m[2]) if m[1] == "frame" else decor.font_sample(m[2])
+                if not data:
+                    raise HttpError(404, "לא נמצא")
+                return self.send_bytes(data, "image/jpeg" if m[1] == "frame" else "image/png", cache=True)
             m = re.fullmatch(r"/api/(thumb|pages|dims)/(\d+)/(\d+)", path)
             if m:
                 session, n = int(m[2]), int(m[3])

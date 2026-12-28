@@ -20,6 +20,8 @@ except ImportError:
     rawpy = None
 import pypdfium2 as pdfium
 
+import decor
+
 Image.MAX_IMAGE_PIXELS = 250_000_000  # large scans are legitimate; still guards against bombs
 
 PHOTO = set("jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp dib gif psd jp2 j2k jpx jpf tga ppm pgm pbm "
@@ -259,9 +261,11 @@ def clean_edit(value):
     if not isinstance(value, dict):
         raise ValueError("edit")
     rot, light, tone, eyes = value.get("rot", 0), value.get("light", 0), value.get("tone", "color"), value.get("eyes", [])
+    fx = value.get("fx", "none")
     if not (isinstance(rot, int) and 0 <= rot <= 3 and isinstance(light, int) and -4 <= light <= 4
-            and tone in TONES and isinstance(eyes, list) and len(eyes) <= 20):
+            and tone in TONES and isinstance(eyes, list) and len(eyes) <= 20 and fx in decor.EFFECTS):
         raise ValueError("edit")
+    texts = decor.clean_texts(value.get("texts", []))
     clean = []
     for e in eyes:
         if not (isinstance(e, list) and len(e) == 3 and all(isinstance(v, (int, float)) for v in e)):
@@ -270,8 +274,8 @@ def clean_edit(value):
         if not (0 <= x <= 1 and 0 <= y <= 1 and 0.003 <= r <= 0.2):
             raise ValueError("edit")
         clean.append([round(x, 4), round(y, 4), round(r, 4)])
-    edit = {"rot": rot, "light": light, "tone": tone, "eyes": clean}
-    return None if edit == {"rot": 0, "light": 0, "tone": "color", "eyes": []} else edit
+    edit = {"rot": rot, "light": light, "tone": tone, "eyes": clean, "fx": fx, "texts": texts}
+    return None if edit == {"rot": 0, "light": 0, "tone": "color", "eyes": [], "fx": "none", "texts": []} else edit
 
 
 def _fix_eyes(img, eyes):
@@ -304,17 +308,21 @@ def apply_edit(img, edit):
         img = img.rotate(-90 * edit["rot"], expand=True)  # clockwise
     if edit["eyes"]:
         img = _fix_eyes(img, edit["eyes"])
+    if edit.get("fx", "none") != "none":
+        img = decor.effect(img, edit["fx"])
     if edit["tone"] != "color":
         gray = ImageOps.grayscale(img)
         img = gray.convert("RGB") if edit["tone"] == "bw" else ImageOps.colorize(gray, "#1e140a", "#fff8ec", "#9b7b56")
     if edit["light"]:
         img = ImageEnhance.Brightness(img).enhance(1 + 0.12 * edit["light"])
-    return img
+    return decor.draw_texts(img, edit.get("texts"))
 
 
-def thumbnail(path, size=320, crop=None, edit=None):
-    """JPEG bytes for a photo or PDF."""
-    if is_pdf(path):
+def thumbnail(path, size=320, crop=None, edit=None, base=None):
+    """JPEG bytes for a photo or PDF. `base` is the already opened picture, for quick repeated previews."""
+    if base is not None:
+        img = apply_edit(base, edit)
+    elif is_pdf(path):
         img = pdf_page(path, 0, size)
     else:
         img = crop_photo(apply_edit(open_photo(path, int(size / min(crop[2:])) if crop else size), edit), crop)
@@ -326,14 +334,40 @@ def thumbnail(path, size=320, crop=None, edit=None):
 
 BORDERS = ("none", "white", "line")
 BORDER_MM, LINE_MM = 4, 0.4
+FRAME = "f:"  # a border that starts with this is a decorative frame from decor.frames()
+
+
+def border_name(border):
+    """None when there is no such border."""
+    if border in BORDERS:
+        return border
+    return decor.frame_name(border[len(FRAME):]) if isinstance(border, str) and border.startswith(FRAME) else None
+
+
+def _place(img, w, h, fill):
+    if fill:
+        return ImageOps.fit(img, (w, h), Image.Resampling.LANCZOS)
+    pic = ImageOps.contain(img, (w, h), Image.Resampling.LANCZOS)
+    sheet = Image.new("RGB", (w, h), "white")
+    sheet.paste(pic, ((w - pic.width) // 2, (h - pic.height) // 2))
+    return sheet
 
 
 def compose(img, w, h, fill, border="none", px_per_mm=0):
     """Place img on a w*h px sheet, turning it when that matches the sheet better.
     fill=True covers the sheet and crops the excess; False shows everything with white margins.
-    border "white" keeps a white frame around the picture, "line" adds a thin black line around it."""
-    if img.width != img.height and w != h and (img.width > img.height) != (w > h):
+    border "white" keeps a white frame around the picture, "line" adds a thin black line around it,
+    "f:<id>" puts a decorative frame on top, the same way up as the picture."""
+    turned = img.width != img.height and w != h and (img.width > img.height) != (w > h)
+    if turned:
         img = img.transpose(Image.Transpose.ROTATE_90)
+    if border.startswith(FRAME):
+        sheet = _place(img, w, h, fill)
+        over = decor.overlay(border[len(FRAME):], *((h, w) if turned else (w, h)), px_per_mm)
+        if over is not None:
+            over = over.transpose(Image.Transpose.ROTATE_90) if turned else over
+            sheet.paste(over, (0, 0), over)
+        return sheet
     m = round(BORDER_MM * px_per_mm) if border in ("white", "line") and px_per_mm else 0
     m = min(m, (min(w, h) - 2) // 4)
     iw, ih = w - 2 * m, h - 2 * m

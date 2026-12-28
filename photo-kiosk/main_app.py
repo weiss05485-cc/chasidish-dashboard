@@ -17,6 +17,7 @@ from pathlib import Path
 import segno
 import segno.helpers
 
+import decor
 import media
 import printing
 import slip
@@ -106,6 +107,8 @@ class Shop:
     def __init__(self, data):
         self.data, self.orders = Path(data), Path(data, "orders")
         self.orders.mkdir(parents=True, exist_ok=True)
+        decor.FRAME_DIR = self.data / "frames"  # the shop's own PNG frames
+        decor.FRAME_DIR.mkdir(exist_ok=True)
         self.lock = threading.RLock()
         self.jobs, self.slips = queue.Queue(), queue.Queue()
         saved = read_json(self.data / "settings.json", {})
@@ -192,12 +195,13 @@ class Shop:
         papers = [x["name"] for x in self.settings["papers"]]
         paper = text(body.get("paper"), 40)
         border = body.get("border") or "none"
-        if border not in media.BORDERS:
+        frame = media.border_name(border)
+        if frame is None:
             raise HttpError(400, "מסגרת לא תקינה")
         order = {"station": text(body.get("station"), 40), "name": text(body.get("name"), 60),
                  "phone": text(body.get("phone"), 30), "fill": bool(body.get("fill", True)),
                  "paper": paper if paper in papers else (papers[0] if papers else ""), "border": border,
-                 "status": "uploading", "total": None, "files": [], "lines": [],
+                 "frame": frame if border.startswith(media.FRAME) else "", "status": "uploading", "total": None, "files": [], "lines": [],
                  "created": datetime.now().isoformat(timespec="seconds"), **extra}
         for n, f in enumerate(files):
             name = text(f.get("name"), 200) if isinstance(f, dict) else ""
@@ -556,17 +560,26 @@ class MainHandler(Handler):
             raise HttpError(404, "ההזמנה לא נמצאה")
         return order
 
+    def send_frame(self, frame_id):
+        data = decor.frame_preview(frame_id)
+        if not data:
+            raise HttpError(404, "המסגרת לא נמצאה")
+        return self.send_bytes(data, "image/jpeg", cache=True)
+
     def station(self, method, path, phone=False):
         shop = self.shop
         if method == "GET" and path == "config":
             s = shop.settings
             keep = ("id", "name", "kind", "price", "w_mm", "h_mm")
             return self.send_json({"shop": s["shop"], "currency": s["currency"], "details": s["details"],
-                                   "papers": [x["name"] for x in s["papers"]],
+                                   "papers": [x["name"] for x in s["papers"]], "frames": decor.frames(),
                                    # the address this station really reached us on, so phones can too
                                    **({} if phone else {"exit_code": s["exit_code"], "phone": phone_info(
                                        s, f"{self.connection.getsockname()[0]}:{self.server.server_port}")}),
                                    "products": [{k: p[k] for k in keep} for p in s["products"]]})
+        m = re.fullmatch(rf"frame/({decor.ID})", path)
+        if method == "GET" and m:
+            return self.send_frame(m[1])
         if method == "POST" and path == "orders":
             if phone:
                 o = shop.create_from_phone(self.json_body())
@@ -599,7 +612,17 @@ class MainHandler(Handler):
                 return self.send_json({**shop.settings, "address": f"{lan_ip()}:{self.server.server_port}",
                                        "phone": phone_info(shop.settings, f"{lan_ip()}:{self.server.server_port}"),
                                        "computer": socket.gethostname(), "printers": printing.printers(),
-                                       "office": bool(media.find_soffice())})
+                                       "office": bool(media.find_soffice()), "frames": decor.frames(),
+                                       "frames_dir": str(decor.FRAME_DIR.resolve()), "fonts_dir": str(decor.FONT_DIR),
+                                       "fonts": [{k: f[k] for k in ("id", "name")} for f in decor.fonts()]})
+            m = re.fullmatch(rf"/api/(frame|font)/({decor.ID})", path)
+            if m and m[1] == "frame":
+                return self.send_frame(m[2])
+            if m:
+                data = decor.font_sample(m[2])
+                if not data:
+                    raise HttpError(404, "הפונט לא נמצא")
+                return self.send_bytes(data, "image/png", cache=True)
             if path == "/api/papers":
                 if query.get("printer") not in printing.printers():
                     return self.send_json([])

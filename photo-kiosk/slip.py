@@ -48,7 +48,7 @@ def options(order):
         return []
     lines = [f"נייר {order['paper']}"] if order.get("paper") else []
     lines.append("מילוי הנייר" if order["fill"] else "תמונה שלמה (FIT)")
-    lines.append(BORDER_TEXT.get(order.get("border", "none"), ""))
+    lines.append(f"מסגרת {order['frame']}" if order.get("frame") else BORDER_TEXT.get(order.get("border", "none"), ""))
     if order.get("edited"):
         lines.append("בוצעה עריכה בתמונות")
     return lines

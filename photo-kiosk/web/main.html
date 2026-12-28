@@ -40,6 +40,11 @@ header img{height:52px;display:block}#msg:not(:empty){background:var(--warn-soft
  <section><h2>הזמנות</h2><div class="row"><label>מספר ההזמנה הבא <input id="next_number" type="number" min="1" style="width:120px"></label>
   <span>מספר אחד רץ לכל העמדות, ולא מתחיל מחדש כל יום. אפשר להמשיך מהמספר של התוכנה הקודמת.</span></div>
   <p><label>לפני בחירת התמונות הלקוח מקליד <select id="details"><option value="both">שם וטלפון (חובה)</option><option value="one">שם או טלפון</option><option value="none">בלי פרטים</option></select></label></p></section>
+ <section><h2>מסגרות מעוצבות ופונטים</h2>
+  <p>הלקוח בוחר מסגרת מעוצבת במסך הסיכום, וכותב טקסט על תמונה בחלון "עריכה". כדי להוסיף מסגרת משלכם שומרים קובץ PNG עם אמצע שקוף בתיקייה <bdi id="framesDir"></bdi> במחשב הזה. היא מופיעה בעמדות תוך דקה.</p>
+  <div id="frameList" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <p style="margin-top:14px">פונטים לטקסט: קובצי TTF או OTF בתיקייה <bdi id="fontsDir"></bdi>, באותו שם תיקייה גם בכל עמדה.</p>
+  <div id="fontList" style="display:flex;flex-wrap:wrap;gap:8px"></div></section>
  <section><h2>סוגי נייר</h2><p>הלקוח בוחר אחד מהם להזמנה כולה. השם באנגלית הוא שם התיקייה בתיקיית ה־JPG. עם סוג נייר אחד בלבד הלקוח לא נשאל.</p>
   <table><thead><tr><th>שם<th>באנגלית<th></tr></thead><tbody id="paperRows"></tbody></table><p><button id="addPaper">הוספת סוג נייר</button></p></section>
  <section><h2>פתק לשקית (מדפסת חשבוניות)</h2><div class="row"><label>מדפסת <select id="slip_printer"></select></label>
@@ -84,7 +89,7 @@ function draw(){
   const post=a=>api(`/api/orders/${o.id}/${a}`,{});
   $('detail').replaceChildren(el('h2',{textContent:`הזמנה ${o.number} · ${o.name||''} ${o.phone||''}`}),
    el('div',{className:'meta',textContent:Object.entries(by).map(([k,v])=>`${dims(k)}: ${v}`).join(' · ')+(o.total!=null?` · לתשלום ${o.total}`:'')}),
-   el('div',{className:'meta',style:'font-weight:600;color:var(--ink)',textContent:[o.paper&&'נייר '+o.paper,o.fill?'מילוי הנייר':'תמונה שלמה (FIT)',BORDERS[o.border||'none'],o.edited&&'בוצעה עריכה'].filter(Boolean).join(' · ')}),
+   el('div',{className:'meta',style:'font-weight:600;color:var(--ink)',textContent:[o.paper&&'נייר '+o.paper,o.fill?'מילוי הנייר':'תמונה שלמה (FIT)',o.frame?'מסגרת '+o.frame:BORDERS[o.border||'none'],o.edited&&'בוצעה עריכה'].filter(Boolean).join(' · ')}),
    el('div',{className:'row'},el('button',{className:'go',textContent:left?`הדפסת ${left} פריטים`:'הכול נשלח להדפסה',disabled:!left,onclick:act(()=>post('print'))}),
      o.status!=='done'?status('done','נמסר ללקוח'):status('printed','החזרה להודפסו'),...(o.jpg?[el('button',{textContent:'תיקיית JPG',onclick:act(()=>api(`/api/orders/${o.id}/folder`,{jpg:true}))})]:[]),el('button',{textContent:'הקבצים המקוריים',onclick:act(()=>post('folder'))}),el('button',{textContent:o.slip?.state==='printed'?'הדפסת פתק שוב':'הדפסת פתק',disabled:o.slip?.state==='queued',onclick:act(()=>post('slip'))}),
      el('button',{textContent:'מחיקה',onclick:act(async()=>{if(confirm(`למחוק את הזמנה ${o.number} וכל הקבצים שלה?`)){await post('delete');cur=null}})})),
@@ -98,7 +103,9 @@ function draw(){
 document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;cur=null;settings(false);poll()});
 $('big').onclick=()=>$('big').hidden=true;
 function settings(on){$('settings').hidden=!on;$('board').hidden=on}
-$('toSettings').onclick=async()=>{C=await api('/api/settings');$('addr').textContent=C.address;$('key').textContent=C.key;$('phone_enabled').checked=C.phone_enabled;for(const k of ['shop','currency','keep_days','wifi_name','wifi_password','exit_code','jpg_dir','slip_when','slip_copies','slip_note','details','next_number'])$(k).value=C[k];$('next_number').dataset.was=C.next_number;
+$('toSettings').onclick=async()=>{C=await api('/api/settings');$('framesDir').textContent=C.frames_dir;$('fontsDir').textContent=C.fonts_dir;
+  $('frameList').replaceChildren(...C.frames.map(f=>el('figure',{style:'margin:0;text-align:center;font-size:14px'},el('img',{src:'/api/frame/'+encodeURIComponent(f.id),alt:'',style:'display:block;width:150px;border:1px solid var(--line);border-radius:6px'}),f.name)));
+  $('fontList').replaceChildren(...C.fonts.map(f=>el('img',{src:'/api/font/'+encodeURIComponent(f.id),alt:f.name,title:f.name,style:'height:40px;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:#fff'})));$('addr').textContent=C.address;$('key').textContent=C.key;$('phone_enabled').checked=C.phone_enabled;for(const k of ['shop','currency','keep_days','wifi_name','wifi_password','exit_code','jpg_dir','slip_when','slip_copies','slip_note','details','next_number'])$(k).value=C[k];$('next_number').dataset.was=C.next_number;
   $('paperRows').replaceChildren(...C.papers.map(paperRow));$('auto_print').checked=C.auto_print;
   $('office').textContent=C.office?'':'LibreOffice לא מותקן, ולכן קובצי Word/Excel יגיעו אבל לא יודפסו אוטומטית.';$('saved').textContent='';const sp=[...C.printers];if(C.slip_printer&&!sp.includes(C.slip_printer))sp.push(C.slip_printer);$('slip_printer').replaceChildren(new Option('בלי פתק',''),...sp.map(x=>new Option(x,x)));$('slip_printer').value=C.slip_printer;
   $('prods').replaceChildren(...C.products.map(prodRow));settings(true)};

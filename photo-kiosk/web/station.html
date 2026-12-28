@@ -70,6 +70,11 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 #eStage.eyes{cursor:crosshair}.eye{position:absolute;border:3px solid #fff600;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #000;pointer-events:none}
 #edit button{color:var(--ink)}#edit .go{color:#fff}#edit button.on{background:var(--brand);border-color:var(--brand);color:var(--ink);font-weight:600}#edit p{margin:0;font-size:18px;min-height:1.4em;line-height:1.4}
 #edit input{padding:0;min-height:44px;width:min(260px,30vw);background:none;border:0;accent-color:#fff600}#edit label{margin:0}
+#edit #eText{padding:8px 14px;width:min(460px,42vw);background:#fff;border:1px solid var(--line);color:var(--ink);min-height:52px}
+#edit.typing .tool{display:none}#edit{gap:8px}#editArea{overflow:hidden}#edit .row{flex-wrap:wrap;justify-content:center}#edit .tool button{min-height:44px;padding:4px 12px;font-size:17px}#edit .row{gap:6px}
+#eFonts button{padding:2px 10px}#eFonts img{height:34px;display:block}.sw{width:48px;padding:0!important;border:2px solid #fff!important}.sw.on{outline:4px solid var(--brand)}
+.mark{position:absolute;width:0;height:0;margin:-6px -10px;border:10px solid transparent;border-top:0;border-bottom:14px solid #fff600;filter:drop-shadow(0 0 2px #000);pointer-events:none}
+#frames{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px}#frames button{flex:none;padding:6px;font-size:15px;min-height:0}#frames img{display:block;width:132px;height:88px;border-radius:5px;margin-bottom:4px}
 #staff{border-color:#cbbf00}#phone{border-top-color:#cbbf00}#done .go,#welcome .go{box-shadow:0 0 0 3px #fff}
 </style></head><body>
 <div id="offline" hidden></div>
@@ -102,13 +107,14 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
   <button id="plusAll">עוד עותק לכל הנבחרות</button><button id="minusAll">עותק אחד פחות</button>
   <div class="grow" id="sum" style="text-align:center;font-weight:600"></div><button class="go" id="next">המשך</button></div></section>
 
-<section id="checkout" class="view center" hidden><div class="panel" style="width:min(640px,94vw)">
+<section id="checkout" class="view center" hidden><div class="panel" style="width:min(780px,94vw)">
  <h2 style="margin:0 0 10px">סיכום ההזמנה</h2><table id="summary"></table>
  <div id="fillBox"><label>איך להתאים את התמונה לנייר?</label><div class="row">
   <button data-fill="1">מילוי כל הנייר</button><button data-fill="0">תמונה שלמה עם שוליים לבנים</button></div>
   <p style="font-size:16px;margin:8px 0 0" id="fillNote"></p>
   <div id="paperBox"><label>סוג נייר</label><div class="row choice" id="papers"></div></div>
-  <label>מסגרת</label><div class="row choice"><button data-border="none">ללא מסגרת</button><button data-border="white">מסגרת לבנה</button><button data-border="line">מסגרת לבנה עם קו שחור</button></div></div>
+  <label>מסגרת</label><div class="row choice"><button data-border="none">ללא מסגרת</button><button data-border="white">מסגרת לבנה</button><button data-border="line">מסגרת לבנה עם קו שחור</button></div>
+  <div id="frameBox"><label>מסגרת מעוצבת</label><div id="frames"></div><p class="note">המסגרת מכסה מעט מקצוות התמונה.</p></div></div>
  <p class="err" id="lowNote" style="font-size:17px;margin:12px 0 0"></p>
  <div class="row" style="margin-top:14px" id="whoRow"><span id="whoLine" style="font-size:18px"></span><button type="button" id="whoEdit" style="min-height:44px;font-size:16px">שינוי פרטים</button></div>
  <p class="err" id="sendErr" style="font-size:18px;margin:12px 0"></p>
@@ -130,11 +136,16 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 0;border-bottom:1px 
 <div id="kb" hidden></div>
 <div id="big" hidden><img id="bigImg" alt=""><button id="bigClose">סגירה</button></div>
 <div id="edit" hidden role="dialog" aria-modal="true" aria-labelledby="editTitle"><h2 id="editTitle">עריכת התמונה</h2>
+ <div class="row" id="eTextTop" hidden><input id="eText" data-kb="he" maxlength="60" placeholder="לחצו כאן והקלידו טקסט" autocomplete="off"><span id="ePresets" class="row tool"></span></div>
  <div id="editArea"><div id="eStage" hidden><img id="editImg" alt=""><div id="eyes"></div></div></div><p id="editMsg"></p>
- <div class="row"><button id="eRot">סיבוב התמונה</button><button id="eDark">כהה יותר</button><button id="eLight">בהיר יותר</button>
+ <div class="row tool"><button data-etab="fix">תיקונים</button><button data-etab="fx">אפקטים</button><button data-etab="text" id="eTabText">טקסט על התמונה</button></div>
+ <div class="row tool" data-pane="fix"><button id="eRot">סיבוב התמונה</button><button id="eDark">כהה יותר</button><button id="eLight">בהיר יותר</button>
   <button data-tone="color">צבע</button><button data-tone="bw">שחור־לבן</button><button data-tone="sepia">חום ישן</button></div>
- <div class="row"><button id="eEye">תיקון עיניים אדומות</button><span id="eyeTools" hidden class="row"><label for="eyeSize">גודל העיגול</label><input type="range" id="eyeSize" min="0.008" max="0.08" step="0.002" value="0.035"><button id="eyeClear">מחיקת העיגולים</button></span></div>
- <div class="row"><button id="eCancel">ביטול</button><button id="eNone">בלי עריכה</button><button class="go" id="eSave">שמירה</button></div></div>
+ <div class="row tool" data-pane="fix"><button id="eEye">תיקון עיניים אדומות</button><span id="eyeTools" hidden class="row"><label for="eyeSize">גודל העיגול</label><input type="range" id="eyeSize" min="0.008" max="0.08" step="0.002" value="0.035"><button id="eyeClear">מחיקת העיגולים</button></span></div>
+ <div class="row tool" data-pane="fx" id="eFx"></div>
+ <div class="row tool" data-pane="text"><span id="eChips" class="row"></span><span id="eFonts" class="row"></span></div>
+ <div class="row tool" data-pane="text"><span id="eColors" class="row"></span><label for="eSize">גודל</label><input type="range" id="eSize" min="0.04" max="0.32" step="0.005" value="0.09"><button id="eEdge">קו מסביב לאותיות</button><button id="eDel">מחיקת הטקסט</button></div>
+ <div class="row tool"><button id="eCancel">ביטול</button><button id="eNone">בלי עריכה</button><button class="go" id="eSave">שמירה</button></div></div>
 <div id="crop" hidden role="dialog" aria-modal="true" aria-labelledby="cropTitle"><h2 id="cropTitle"></h2>
  <div id="cropArea"><div id="stage"><img id="cropImg" alt=""><div id="frame"></div></div><p id="cropMsg"></p></div>
  <div class="row"><label for="cropZoom">הגדלה</label><input type="range" id="cropZoom" min="1" max="4" step="0.02"><button id="cropTurn">סיבוב המסגרת</button></div>
@@ -270,29 +281,56 @@ $('cropNone').onclick=()=>{crops.delete(K.f.i+'|'+K.p.id);K.t.draw();closeCrop()
 $('cropSave').onclick=()=>{const{f,t,p}=K;crops.set(f.i+'|'+p.id,rect());if(!sel.get(f.i)?.[p.id])change(f.i,p.id,1);t.draw();sum();closeCrop()};
 // --- edit window: turn, light, colour, red eyes. Eye circles are fractions of the turned picture.
 let E=null,eTimer=0;
-const plain=e=>!e.rot&&!e.light&&e.tone==='color'&&!e.eyes.length?null:e;
-function openEdit(f,t){const o=edits.get(f.i);E={f,t,e:o?JSON.parse(JSON.stringify(o)):{rot:0,light:0,tone:'color',eyes:[]},eye:false,ready:false};
-  $('eStage').hidden=true;$('edit').hidden=false;drawEdit()}
+const FX={none:'ללא אפקט',vivid:'צבעים חזקים',contrast:'ניגודיות',soft:'ריכוך',sharp:'חידוד',warm:'גוון חם',cool:'גוון קר',old:'תמונה ישנה',negative:'נגטיב',emboss:'תבליט',sketch:'רישום עיפרון'};
+const COLORS=['#ffffff','#000000','#fff200','#e3001b','#1d5fd1','#1f9d45','#ff6fae','#b08d3c'],READY=['מזל טוב','חג שמח','באהבה','תודה רבה','שנה טובה','למזכרת'];
+const plain=e=>{e={...e,texts:e.texts.filter(t=>t.t.trim())};return !e.rot&&!e.light&&e.tone==='color'&&!e.eyes.length&&e.fx==='none'&&!e.texts.length?null:e};
+const curText=()=>E.e.texts[E.ti];
+function openEdit(f,t){const o=edits.get(f.i);E={f,t,e:{rot:0,light:0,tone:'color',eyes:[],fx:'none',texts:[],...(o?JSON.parse(JSON.stringify(o)):{})},eye:false,ready:false,tab:'fix',ti:-1};
+  E.ti=E.e.texts.length?0:-1;$('eText').value=curText()?.t||'';$('eTabText').hidden=!S.fonts?.length;$('eStage').hidden=true;$('edit').hidden=false;drawEdit()}
+function setText(v){let t=curText();if(!t){if(!v.trim()||E.e.texts.length>=4)return;const last=E.e.texts.at(-1);
+    t={t:'',x:.5,y:Math.max(.12,.86-.16*E.e.texts.length),s:last?.s||.09,font:last?.font||S.fonts[0].id,color:last?.color||'#ffffff',edge:last?.edge??true};E.e.texts.push(t);E.ti=E.e.texts.length-1}
+  t.t=v;drawEdit()}
+function drawText(){const t=curText(),btn=(p,...c)=>el('button',{type:'button',...p},...c);
+  $('ePresets').replaceChildren(...READY.map(x=>btn({textContent:x,onclick:()=>{$('eText').value=x;setText(x)}})));
+  $('eChips').replaceChildren(...E.e.texts.map((x,i)=>btn({textContent:x.t.trim().slice(0,14)||'טקסט ריק',className:i===E.ti?'on':'',onclick:()=>{E.ti=i;$('eText').value=x.t;drawEdit()}})),
+    ...(E.e.texts.length&&E.e.texts.length<4?[btn({textContent:'+ טקסט נוסף',onclick:()=>{E.ti=-1;$('eText').value='';$('eText').focus();drawEdit()}})]:[]));
+  $('eFonts').replaceChildren(...S.fonts.map(f=>btn({className:t?.font===f.id?'on':'',title:f.name,disabled:!t,onclick:()=>{t.font=f.id;drawEdit()}},el('img',{src:'/api/font/'+encodeURIComponent(f.id),alt:f.name}))));
+  $('eColors').replaceChildren(...COLORS.map(c=>btn({className:'sw'+(t?.color===c?' on':''),style:'background:'+c,disabled:!t,ariaLabel:'צבע',onclick:()=>{t.color=c;drawEdit()}})));
+  $('eSize').disabled=$('eEdge').disabled=$('eDel').disabled=!t;if(t)$('eSize').value=t.s;$('eEdge').classList.toggle('on',!!t?.edge)}
 function drawEdit(){const e=E.e;
   document.querySelectorAll('[data-tone]').forEach(b=>b.classList.toggle('on',b.dataset.tone===e.tone));
   $('eDark').disabled=e.light<=-4;$('eLight').disabled=e.light>=4;$('eEye').classList.toggle('on',E.eye);$('eyeTools').hidden=!E.eye;$('eStage').classList.toggle('eyes',E.eye);
-  $('editMsg').textContent=E.eye?'לחצו על כל עין אדומה. אם העיגול קטן מהעין, מגדילים אותו. לחיצה על עיגול מוחקת אותו.':(e.light?`בהירות ${e.light>0?'+':''}${e.light}`:'');
-  clearTimeout(eTimer);eTimer=setTimeout(()=>{if(!E)return;const im=$('editImg'),want=thumbUrl(E.f.i,true,plain(E.e));if(im.dataset.src===want)return drawEyes();
+  document.querySelectorAll('[data-etab]').forEach(b=>b.classList.toggle('on',b.dataset.etab===E.tab));document.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==E.tab);
+  $('eTextTop').hidden=E.tab!=='text';if(E.tab==='text')drawText();requestAnimationFrame(fitEdit);
+  $('eFx').replaceChildren(...Object.entries(FX).map(([k,n])=>el('button',{textContent:n,className:e.fx===k?'on':'',onclick:()=>{e.fx=k;drawEdit()}})));
+  $('editMsg').textContent=E.tab==='text'?(curText()?'נגיעה בתמונה מזיזה את הטקסט לשם. טקסט קרוב מאוד לקצה עלול להיחתך בהדפסה.':'מקלידים טקסט בשורה שלמעלה, או בוחרים ברכה מוכנה.')
+    :E.eye?'לחצו על כל עין אדומה. אם העיגול קטן מהעין, מגדילים אותו. לחיצה על עיגול מוחקת אותו.':(e.light?`בהירות ${e.light>0?'+':''}${e.light}`:'');
+  clearTimeout(eTimer);eTimer=setTimeout(()=>{if(!E)return;const im=$('editImg'),want=thumbUrl(E.f.i,true,plain(E.e));drawEyes();if(im.dataset.src===want)return drawEyes();
     im.dataset.src=want;if(!E.ready)$('editMsg').textContent='טוענים את התמונה…';im.onload=()=>{if(!E)return;E.ready=true;E.W=im.naturalWidth;E.H=im.naturalHeight;$('eStage').hidden=false;fitEdit();drawEdit()};
     im.onerror=()=>{if(E)$('editMsg').textContent='לא ניתן להציג את התמונה'};im.src=want},120)}
 function fitEdit(){if(!E?.ready)return;const a=$('editArea'),s=Math.min(a.clientWidth/E.W,a.clientHeight/E.H);$('eStage').style.width=E.W*s+'px';$('eStage').style.height=E.H*s+'px';drawEyes()}
 function drawEyes(){if(!E?.ready)return;const st=$('eStage'),m=Math.min(st.clientWidth,st.clientHeight);
-  $('eyes').replaceChildren(...E.e.eyes.map(([x,y,r])=>el('div',{className:'eye',style:`left:${x*100}%;top:${y*100}%;width:${2*r*m}px;height:${2*r*m}px`})))}
-function closeEdit(){$('edit').hidden=true;const im=$('editImg');im.onload=im.onerror=null;im.removeAttribute('src');delete im.dataset.src;E=null}
+  const t=E.tab==='text'&&curText();
+  $('eyes').replaceChildren(...(t?[el('div',{className:'mark',style:`left:${t.x*100}%;top:calc(${t.y*100}% + ${Math.round(t.s*m*.7+12)}px)`})]:E.tab==='fix'?E.e.eyes.map(([x,y,r])=>el('div',{className:'eye',style:`left:${x*100}%;top:${y*100}%;width:${2*r*m}px;height:${2*r*m}px`})):[]))}
+function closeEdit(){hideKb();$('edit').hidden=true;const im=$('editImg');im.onload=im.onerror=null;im.removeAttribute('src');delete im.dataset.src;E=null}
 addEventListener('resize',fitEdit);
-$('eRot').onclick=()=>{const e=E.e;e.rot=(e.rot+1)%4;e.eyes=e.eyes.map(([x,y,r])=>[+(1-y).toFixed(4),+x.toFixed(4),r]);E.ready=false;drawEdit()};
+$('eRot').onclick=()=>{const e=E.e;e.rot=(e.rot+1)%4;e.eyes=e.eyes.map(([x,y,r])=>[+(1-y).toFixed(4),+x.toFixed(4),r]);for(const t of e.texts)[t.x,t.y]=[+(1-t.y).toFixed(4),t.x];E.ready=false;drawEdit()};
+document.querySelectorAll('[data-etab]').forEach(b=>b.onclick=()=>{E.tab=b.dataset.etab;E.eye=false;hideKb();drawEdit()});
+$('eText').oninput=()=>setText($('eText').value);
+$('eSize').oninput=()=>{const t=curText();if(t){t.s=+$('eSize').value;drawEdit()}};
+$('eEdge').onclick=()=>{const t=curText();if(t){t.edge=!t.edge;drawEdit()}};
+$('eDel').onclick=()=>{if(!curText())return;E.e.texts.splice(E.ti,1);E.ti=E.e.texts.length?0:-1;$('eText').value=curText()?.t||'';drawEdit()};
+const moveText=ev=>{const t=curText(),b=$('eStage').getBoundingClientRect();if(!t)return;t.x=+Math.min(1,Math.max(0,(ev.clientX-b.left)/b.width)).toFixed(4);t.y=+Math.min(1,Math.max(0,(ev.clientY-b.top)/b.height)).toFixed(4);drawEyes();drawEdit()};
+$('eStage').onpointermove=ev=>{if(E?.tab==='text'&&E.ready&&ev.buttons&&E.drag)moveText(ev)};
+for(const n of ['pointerup','pointercancel'])addEventListener(n,()=>{if(E)E.drag=false});
+new ResizeObserver(()=>{const open=!$('kb').hidden&&!$('edit').hidden;$('edit').style.bottom=open?$('kb').offsetHeight+'px':'0';$('edit').classList.toggle('typing',open);fitEdit()}).observe($('kb'));
 $('eDark').onclick=()=>{E.e.light=Math.max(-4,E.e.light-1);drawEdit()};
 $('eLight').onclick=()=>{E.e.light=Math.min(4,E.e.light+1);drawEdit()};
 document.querySelectorAll('[data-tone]').forEach(b=>b.onclick=()=>{E.e.tone=b.dataset.tone;drawEdit()});
 $('eEye').onclick=()=>{E.eye=!E.eye;drawEdit()};
 $('eyeClear').onclick=()=>{E.e.eyes=[];drawEdit()};
 $('eyeSize').oninput=()=>{for(const c of E.e.eyes)c[2]=+$('eyeSize').value;drawEyes();drawEdit()}; // both eyes are about the same size
-$('eStage').onpointerdown=ev=>{if(!E?.eye||!E.ready)return;const b=$('eStage').getBoundingClientRect(),x=(ev.clientX-b.left)/b.width,y=(ev.clientY-b.top)/b.height,m=Math.min(b.width,b.height);
+$('eStage').onpointerdown=ev=>{if(E?.tab==='text'&&E.ready){E.drag=true;return moveText(ev)}if(!E?.eye||!E.ready)return;const b=$('eStage').getBoundingClientRect(),x=(ev.clientX-b.left)/b.width,y=(ev.clientY-b.top)/b.height,m=Math.min(b.width,b.height);
   const hit=E.e.eyes.findIndex(([ex,ey,r])=>Math.hypot((ex-x)*b.width,(ey-y)*b.height)<=Math.max(r*m,18));
   if(hit>=0)E.e.eyes.splice(hit,1);else if(E.e.eyes.length<20&&x>=0&&x<=1&&y>=0&&y<=1)E.e.eyes.push([+x.toFixed(4),+y.toFixed(4),+$('eyeSize').value]);drawEyes();drawEdit()};
 $('eStage').addEventListener('dragstart',ev=>ev.preventDefault());
@@ -316,6 +354,8 @@ function checkout(){step='checkout';const t=totals();
   $('papers').replaceChildren(...papers.map(x=>el('button',{textContent:x,className:x===paper?'on':'',onclick:()=>{paper=x;checkout()}})));
   let lows=0;for(const [i,m] of sel)if(Object.keys(m).some(k=>low(i,k)))lows++;
   $('lowNote').textContent=lows?`שימו לב: ${lows===1?'תמונה אחת':lows+' תמונות'} באיכות נמוכה לגודל שנבחר, ועלולות לצאת מטושטשות.`:'';
+  const fr=S.shop.frames||[];$('frameBox').hidden=!fr.length;if(border.startsWith('f:')&&!fr.some(f=>'f:'+f.id===border))border='none';
+  if($('frames').dataset.sig!==JSON.stringify(fr)){$('frames').dataset.sig=JSON.stringify(fr);$('frames').replaceChildren(...fr.map(f=>{const b=el('button',{type:'button',onclick:()=>{border='f:'+f.id;drawFill()}},el('img',{src:'/api/frame/'+encodeURIComponent(f.id),alt:''}),el('span',{textContent:f.name}));b.dataset.border='f:'+f.id;return b}))}
   drawWho();drawFill();show('checkout')}
 function drawFill(){document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',(b.dataset.fill==='1')===fill));
   document.querySelectorAll('[data-border]').forEach(b=>b.classList.toggle('on',b.dataset.border===border));$('fillNote').textContent=fill?'ייתכן שקצוות התמונה ייחתכו מעט.':'שום דבר לא ייחתך.';if(crops.size)$('fillNote').textContent+=' תמונות שחתכתם יודפסו לפי החיתוך.'}

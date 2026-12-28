@@ -15,6 +15,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import decor
 import main_app
 import media
 import printing
@@ -313,7 +314,7 @@ class Flow(unittest.TestCase):
             self.assertEqual(self.shop.settings["next_number"], 3066)
             wait(lambda: len(slips) == 6)  # two copies of each slip
         o = next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 1)
-        self.assertEqual((o["paper"], o["border"], o["edited"], o["files"][0]["edit"]), ("מט", "line", True, edit))
+        self.assertEqual((o["paper"], o["border"], o["edited"], o["files"][0]["edit"]), ("מט", "line", True, {**edit, "fx": "none", "texts": []}))
         self.assertEqual(slip.options(o), ["נייר מט", "מילוי הנייר", "מסגרת לבנה וקו שחור", "בוצעה עריכה בתמונות"])
         self.assertEqual(next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 2)["paper"], "מבריק")
         call(f"{self.m}/api/orders/{o['id']}/print", {})
@@ -329,6 +330,49 @@ class Flow(unittest.TestCase):
         bad = {"files": [{"name": "x.jpg", "size": 1, "edit": {"rot": "x"}}], "lines": [{"file": 0, "product": "10x15", "copies": 1}]}
         self.assertEqual(call(self.m + "/api/station/orders", bad, key)[0], 400)
         self.assertEqual(call(self.m + "/api/station/orders", {**bad, "files": [{"name": "x.jpg", "size": 1}], "border": "gold"}, key)[0], 400)
+
+    def test_decorative_frames_text_and_effects(self):
+        """A decorative frame for the order, text and an effect on one picture, all the way to the JPG."""
+        self.connect()
+        key = {"X-Key": self.shop.settings["key"]}
+        own = Image.new("RGBA", (300, 200), (0, 128, 0, 255))  # the shop's own frame: green with a clear middle
+        own.paste((0, 0, 0, 0), (30, 30, 270, 170))
+        own.save(decor.FRAME_DIR / "ירוק שלי.png")
+        Image.new("RGB", (30, 20), "green").save(decor.FRAME_DIR / "solid.png")  # nothing see-through: not a frame
+        ids = [f["id"] for f in call(self.m + "/api/station/config", headers=key)[1]["frames"]]
+        self.assertEqual((ids[0], ids[-1], "solid" in ids), ("zigzag", "ירוק-שלי", False))
+        self.station.RequestHandlerClass.st.refresh()
+        for path, code in (("frame/zigzag", 200), ("frame/" + urllib.parse.quote("ירוק-שלי"), 200), ("frame/nope", 404), ("font/nope", 404)):
+            self.assertEqual(call(f"{self.s}/api/{path}")[0], code, path)
+        fonts = call(self.s + "/api/state")[1]["fonts"]
+        self.assertTrue(fonts)
+        self.assertEqual(call(f"{self.s}/api/font/{fonts[0]['id']}")[0], 200)
+        text = {"t": "מזל טוב", "x": 0.5, "y": 0.5, "s": 0.3, "font": fonts[0]["id"], "color": "#ffffff", "edge": False}
+        edit = {"fx": "negative", "texts": [text, {**text, "t": "  "}]}
+        session, files = self.scan()
+        n = files["a.png"]  # 900x600, red left half, blue right half
+        q = urllib.parse.quote(json.dumps(edit))
+        self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?big=1&edit={q}")[0], 200)
+        self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?big=1&edit={urllib.parse.quote(json.dumps({'fx': 'x'}))}")[0], 400)
+        self.shop.settings["jpg_dir"] = str(self.dir / "out")
+        for p in self.shop.settings["products"]:
+            p["printer"] = printing.JPG
+        made = self.order([{"file": n, "product": "10x15", "copies": 1}], session, border="f:polaroid", edits={str(n): edit})
+        o = next(x for x in call(self.m + "/api/orders")[1] if x["number"] == made["number"])
+        self.assertEqual((o["border"], o["frame"], len(o["files"][0]["edit"]["texts"])), ("f:polaroid", "פולארויד", 1))
+        self.assertIn("מסגרת פולארויד", slip.options(o))
+        call(f"{self.m}/api/orders/{o['id']}/print", {})
+        wait(lambda: call(self.m + "/api/orders")[1][0]["status"] == "printed")
+        with Image.open(next((self.dir / "out" / o["id"]).rglob("001_a.jpg"))) as im:
+            im = im.convert("RGB")
+            self.assertEqual(im.size, (1795, 1205))
+            self.assertGreater(min(im.getpixel((900, 1100))), 240)  # the wide white foot of the frame
+            r, g, b = im.getpixel((300, 300))
+            self.assertTrue(r < 60 and g > 200 and b > 200, (r, g, b))  # red became its negative
+            self.assertGreater(sum(1 for x in range(500, 1300, 4) if min(im.getpixel((x, 600))) > 230), 3)  # white letters
+        body = {"files": [{"name": "x.jpg", "size": 1}], "lines": [{"file": 0, "product": "10x15", "copies": 1}]}
+        self.assertEqual(call(self.m + "/api/station/orders", {**body, "border": "f:nope"}, key)[0], 400)
+        self.assertEqual(call(self.m + "/api/station/orders", {**body, "border": "f:ירוק-שלי"}, key)[0], 200)
 
     def test_restart_keeps_orders_and_flags_interrupted_print(self):
         self.connect()
@@ -375,6 +419,28 @@ class Rendering(unittest.TestCase):
         for bad in ({"rot": 4}, {"light": 1.5}, {"tone": "pink"}, {"eyes": [[2, 0, 0.1]]}, "x"):
             with self.assertRaises(ValueError):
                 media.clean_edit(bad)
+
+    def test_frames_text_and_effects_drawing(self):
+        pic = Image.new("RGB", (600, 400), (200, 60, 60))
+        for f in decor.frames():
+            sheet = media.compose(pic, 600, 400, True, "f:" + f["id"], 4)
+            self.assertEqual(sheet.size, (600, 400), f["id"])
+            self.assertNotEqual(sheet.tobytes(), pic.tobytes(), f["id"])
+        zig = media.compose(pic, 600, 400, True, "f:zigzag", 4)
+        self.assertEqual((zig.getpixel((3, 200)), zig.getpixel((300, 200))), ((255, 255, 255), (200, 60, 60)))
+        self.assertEqual(media.compose(pic, 400, 600, True, "f:gone", 4).size, (400, 600))  # a deleted frame: plain print
+        for name in decor.EFFECTS:
+            out = decor.effect(pic, name)
+            self.assertEqual((out.size, out.mode), (pic.size, "RGB"), name)
+        ok = {"t": "שלום", "x": 0.5, "y": 0.5, "s": 0.2, "font": "any-font", "color": "#FFFFFF"}
+        written = media.apply_edit(pic, media.clean_edit({"texts": [ok]}))
+        self.assertNotEqual(written.tobytes(), pic.tobytes())  # an unknown font falls back to another one
+        self.assertIsNone(media.clean_edit({"texts": [{**ok, "t": " "}]}))
+        for bad in ({"x": 2}, {"s": 0}, {"font": "../x"}, {"color": "red"}, {"t": 5}):
+            with self.assertRaises(ValueError):
+                media.clean_edit({"texts": [{**ok, **bad}]})
+        with self.assertRaises(ValueError):
+            media.clean_edit({"texts": [ok] * 5})
 
     def test_more_file_types(self):
         self.assertEqual([media.kind(n) for n in ("logo.ai", "flyer.pub", "plan.vsdx", "old.pcx", "x.wmf")],

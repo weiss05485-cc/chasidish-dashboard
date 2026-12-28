@@ -85,5 +85,5 @@ $('send').onclick=async()=>{if(busy)return;const miss=detailsErr();if(miss){$('n
   catch(e){show('edit');$('note').textContent=e.message}busy=false};
 $('again').onclick=()=>show('edit');
 addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
-retry(()=>req('GET','config')).then(c=>{C=c;$('who').hidden=C.details==='none';$('paper').append(...(C.papers||[]).map(x=>new Option(x,x)));$('paperBox').hidden=(C.papers||[]).length<2;for(const k of ['photo','doc'])size[k]=products(k)[0]?.id;$('allSize').append(...options('photo',size.photo));$('title').textContent='הדפסת תמונות';draw();show('edit')}).catch(e=>{$('fatalText').textContent=e.message;show('fatal')});
+retry(()=>req('GET','config')).then(c=>{C=c;$('who').hidden=C.details==='none';$('paper').append(...(C.papers||[]).map(x=>new Option(x,x)));$('paperBox').hidden=(C.papers||[]).length<2;$('border').append(...(C.frames||[]).map(f=>new Option('מסגרת מעוצבת: '+f.name,'f:'+f.id)));for(const k of ['photo','doc'])size[k]=products(k)[0]?.id;$('allSize').append(...options('photo',size.photo));$('title').textContent='הדפסת תמונות';draw();show('edit')}).catch(e=>{$('fatalText').textContent=e.message;show('fatal')});
 </script></body></html>
