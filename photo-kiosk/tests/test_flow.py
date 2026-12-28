@@ -378,8 +378,12 @@ class Rendering(unittest.TestCase):
 
     def test_more_file_types(self):
         self.assertEqual([media.kind(n) for n in ("logo.ai", "flyer.pub", "plan.vsdx", "old.pcx", "x.wmf")],
-                         ["doc", "doc", "doc", "photo", "photo"])
+                         ["doc", "doc", "doc", "photo", "other"])
         self.assertTrue(media.is_pdf("logo.AI"))
+        with tempfile.TemporaryDirectory() as d:  # a metafile renamed to .jpg is still refused
+            Path(d, "x.jpg").write_bytes(b"\xd7\xcd\xc6\x9a" + bytes(40))
+            with self.assertRaises(media.MediaError):
+                media.open_photo(Path(d, "x.jpg"))
 
     def test_slip_text_order(self):
         self.assertEqual(slip.visual("10×15"), "10×15")

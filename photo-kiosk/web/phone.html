@@ -38,7 +38,7 @@ label{display:block;font-weight:600;margin:16px 0 6px}label+input,label+select{w
 <main id="fatal" class="full" hidden><h1 id="fatalText"></h1></main>
 <script>
 const $=id=>document.getElementById(id),KEY=location.pathname.split('/').pop();
-const PHOTO='3fr arw avif bmp cr2 cr3 crw dcr dds dib dng emf erf gif heic heif hif icns iiq j2k jfif jp2 jpe jpeg jpf jpg jpx kdc mos mrw nef nrw orf pbm pcx pef pgm png ppm psd qoi raf ras raw rgb rw2 rwl sgi sr2 srf srw tga tif tiff webp wmf x3f'.split(' '),DOC='ai csv doc docm docx dot dotx odg odp ods odt ott pdf pot potx pps ppsx ppt pptm pptx pub rtf txt vsd vsdx wpd wps xls xlsb xlsm xlsx xlt xltx'.split(' ');
+const PHOTO='3fr arw avif bmp cr2 cr3 crw dcr dds dib dng erf gif heic heif hif icns iiq j2k jfif jp2 jpe jpeg jpf jpg jpx kdc mos mrw nef nrw orf pbm pcx pef pgm png ppm psd qoi raf ras raw rgb rw2 rwl sgi sr2 srf srw tga tif tiff webp x3f'.split(' '),DOC='ai csv doc docm docx dot dotx odg odp ods odt ott pdf pot potx pps ppsx ppt pptm pptx pub rtf txt vsd vsdx wpd wps xls xlsb xlsm xlsx xlt xltx'.split(' ');
 const MIME={'image/jpeg':'jpg','image/png':'png','image/heic':'heic','image/heif':'heif','image/webp':'webp','application/pdf':'pdf'};
 let C,items=[],fill=true,size={},busy=false;
 const dims=s=>String(s||'').replace(/\d+(\.\d+)?\s*[×xX*]\s*\d+(\.\d+)?/g,m=>'\u2066'+m+'\u2069');

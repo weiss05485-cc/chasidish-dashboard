@@ -23,7 +23,7 @@ import pypdfium2 as pdfium
 Image.MAX_IMAGE_PIXELS = 250_000_000  # large scans are legitimate; still guards against bombs
 
 PHOTO = set("jpg jpeg jpe jfif png heic heif hif webp avif tif tiff bmp dib gif psd jp2 j2k jpx jpf tga ppm pgm pbm "
-            "pcx sgi rgb ras icns qoi dds emf wmf".split())
+            "pcx sgi rgb ras icns qoi dds".split())
 RAW = set("cr2 cr3 crw nef nrw arw srf sr2 dng orf rw2 raf pef srw raw 3fr iiq erf mrw x3f kdc dcr mos rwl".split())
 # Illustrator files are PDFs inside (since CS); read like PDF.
 PDFLIKE = {"pdf", "ai"}
@@ -77,12 +77,22 @@ def _to_srgb(img):
     return img.convert("RGB")
 
 
+# Pillow readers that hand customer files to other programs (Windows GDI, Ghostscript): never used,
+# even when such a file is renamed to .jpg.
+_UNSAFE_FORMATS = {"WMF", "EPS"}
+
+
+def _formats():
+    Image.init()
+    return [f for f in Image.OPEN if f not in _UNSAFE_FORMATS]
+
+
 def open_photo(path, thumb=None):
     """Upright sRGB image. With `thumb`, any size >= thumb is good enough (much faster)."""
     try:
         if ext(str(path)) in RAW:
             return _open_raw(path, thumb)
-        with Image.open(path) as img:
+        with Image.open(path, formats=_formats()) as img:
             if thumb and img.format == "JPEG":
                 img.draft("RGB", (thumb, thumb))
             img.load()
@@ -153,6 +163,23 @@ def find_soffice():
     return None
 
 
+# Customer documents may point at web addresses or network shares (images, linked sheets, WEBSERVICE formulas).
+# The throw-away profile tells LibreOffice not to follow any of them while converting.
+_OFFICE_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" \
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>1</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="ODFRecalcMode" oor:op="fuse"><value>1</value></prop></item>
+</oor:items>
+"""
+
+
 def office_to_pdf(src, dest):
     """Convert Word/Excel/PowerPoint/text to PDF with LibreOffice (macros stay disabled)."""
     if dest.exists():
@@ -164,6 +191,9 @@ def office_to_pdf(src, dest):
         if dest.exists():
             return dest
         with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp, "profile", "user")
+            profile.mkdir(parents=True)
+            (profile / "registrymodifications.xcu").write_text(_OFFICE_PROFILE, "utf-8")
             try:
                 subprocess.run(
                     [exe, "--headless", "--norestore", f"-env:UserInstallation={Path(tmp, 'profile').as_uri()}",
@@ -205,7 +235,7 @@ def photo_size(path):
             with rawpy.imread(str(path)) as raw:
                 w, h = raw.sizes.width, raw.sizes.height
                 return (h, w) if raw.sizes.flip in (5, 6) else (w, h)
-        with Image.open(path) as img:
+        with Image.open(path, formats=_formats()) as img:
             w, h = img.size
             return (h, w) if img.getexif().get(0x0112) in (5, 6, 7, 8) else (w, h)
     except Exception as e:
@@ -239,9 +269,10 @@ def clean_edit(value):
 
 
 def _fix_eyes(img, eyes):
+    """Only the small box around each eye is touched, so a huge photo costs no extra memory."""
     import numpy as np
-    a = np.asarray(img, dtype=np.int16).copy()
-    hgt, wid = a.shape[:2]
+    wid, hgt = img.size
+    img = img.copy()
     for x, y, r in eyes:
         rad = max(2, r * min(wid, hgt))
         cx, cy = x * wid, y * hgt
@@ -249,13 +280,14 @@ def _fix_eyes(img, eyes):
         y0, y1 = max(0, int(cy - rad)), min(hgt, int(cy + rad) + 1)
         if x0 >= x1 or y0 >= y1:
             continue
-        yy, xx = np.mgrid[y0:y1, x0:x1]
-        part = a[y0:y1, x0:x1]
+        part = np.asarray(img.crop((x0, y0, x1, y1)), dtype=np.int16).copy()
+        yy, xx = np.ogrid[y0:y1, x0:x1]
         red, green, blue = part[..., 0], part[..., 1], part[..., 2]
         rest = (green + blue) // 2
         mask = ((xx - cx) ** 2 + (yy - cy) ** 2 <= rad * rad) & (red > rest * 1.4) & (red > 60)
         red[mask] = rest[mask]
-    return Image.fromarray(a.astype(np.uint8), "RGB")
+        img.paste(Image.fromarray(part.astype(np.uint8), "RGB"), (x0, y0))
+    return img
 
 
 def apply_edit(img, edit):

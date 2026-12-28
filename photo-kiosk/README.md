@@ -63,11 +63,11 @@
 
 | סוג | מה קורה |
 |---|---|
-| JPG, PNG, HEIC, TIFF, WEBP, AVIF, BMP, GIF, PSD, JPEG 2000, PCX, EMF, WMF ועוד | תצוגה, עריכה, חיתוך, JPG |
+| JPG, PNG, HEIC, TIFF, WEBP, AVIF, BMP, GIF, PSD, JPEG 2000, PCX ועוד | תצוגה, עריכה, חיתוך, JPG |
 | RAW: CR2, CR3, NEF, ARW, DNG, RAF, ORF ועוד | כמו תמונה. אם יש גם JPG של אותה תמונה מוצג רק ה־JPG |
 | PDF ו־Illustrator (AI) | תצוגה, JPG לכל עמוד |
 | Word, Excel, PowerPoint, Publisher, Visio, TXT, ODT ועוד | JPG לכל עמוד, דרך LibreOffice שמותקן במחשב הראשי |
-| כל השאר (וידאו, EPS, ZIP...) | נשלח למחשב הראשי לטיפול ידני |
+| כל השאר (וידאו, EPS, EMF, ZIP...) | נשלח למחשב הראשי לטיפול ידני |
 | קבצים שיכולים להריץ קוד (EXE, BAT, HTML, SVG...) | לא מוצגים ולא מתקבלים |
 
 ## טוב לדעת
