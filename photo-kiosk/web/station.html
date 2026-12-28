@@ -235,7 +235,7 @@ $('send').onclick=async()=>{if(busy)return;
   try{await api('/api/send',{session,lines,fill,name:$('cName').value,phone:$('cPhone').value});await tick()}catch(e){$('sendErr').textContent=e.message}busy=false};
 $('setupForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/setup',{main:$('sMain').value,key:$('sKey').value,station:$('sName').value});tick()}catch(x){$('setupErr').textContent=x.message}};
 // --- on-screen keyboard: works by touch and mouse; a real keyboard keeps working too
-let kbFor=null,kbMode='he',leaving=false;
+let kbFor=null,kbMode='he',leaving=false,pressed=false;
 const ROWS={he:['1234567890','קראטוןםפ','שדגכעיחלךף',"זסבהנמצתץ'"],en:['1234567890','qwertyuiop','asdfghjkl','zxcvbnm'],num:['123','456','789']};
 function hideKb(){kbFor=null;$('kb').hidden=true}
 function type(ch){const i=kbFor;if(!i)return;const a=i.selectionStart,b=i.selectionEnd;
@@ -249,7 +249,10 @@ function drawKb(){const k=(t,f,c='')=>el('button',{type:'button',textContent:t,c
   $('kb').replaceChildren(...rows)}
 document.querySelectorAll('input[data-kb]').forEach(i=>{i.inputMode='none';
   const open=()=>{if(kbFor===i&&!$('kb').hidden)return;kbFor=i;kbMode=i.dataset.kb;drawKb();$('kb').hidden=false;requestAnimationFrame(()=>i.scrollIntoView({block:'center'}))};
-  i.addEventListener('focus',open);i.addEventListener('click',open);i.addEventListener('blur',()=>{if(kbFor===i)hideKb()})});
+  i.addEventListener('focus',open);i.addEventListener('click',open);
+  // Not at once: hiding moves the page, and the very press that took the focus would miss its button.
+  i.addEventListener('blur',()=>{const later=()=>setTimeout(()=>{if(kbFor===i&&document.activeElement!==i)hideKb()},150);pressed?addEventListener('pointerup',later,{once:true}):later()})});
+addEventListener('pointerdown',()=>{pressed=true},true);for(const t of ['pointerup','pointercancel'])addEventListener(t,()=>{pressed=false},true);
 $('kb').addEventListener('pointerdown',e=>e.preventDefault());$('kb').addEventListener('mousedown',e=>e.preventDefault());
 // --- staff exit
 function closeExit(){$('exit').hidden=true;$('exitCode').value='';$('exitErr').textContent='';hideKb()}
