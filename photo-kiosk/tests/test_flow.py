@@ -341,6 +341,7 @@ class Flow(unittest.TestCase):
         Image.new("RGB", (30, 20), "green").save(decor.FRAME_DIR / "solid.png")  # nothing see-through: not a frame
         ids = [f["id"] for f in call(self.m + "/api/station/config", headers=key)[1]["frames"]]
         self.assertEqual((ids[0], ids[-1], "solid" in ids), ("zigzag", "ירוק-שלי", False))
+        self.assertEqual(call(self.m + "/api/phone/frame/zigzag", headers={"X-Key": self.shop.settings["phone_key"]})[0], 404)
         self.station.RequestHandlerClass.st.refresh()
         for path, code in (("frame/zigzag", 200), ("frame/" + urllib.parse.quote("ירוק-שלי"), 200), ("frame/nope", 404), ("font/nope", 404)):
             self.assertEqual(call(f"{self.s}/api/{path}")[0], code, path)

@@ -561,7 +561,8 @@ class MainHandler(Handler):
         return order
 
     def send_frame(self, frame_id):
-        data = decor.frame_preview(frame_id)
+        with self.thumbs:  # one drawing at a time, like the thumbnails
+            data = decor.frame_preview(frame_id)
         if not data:
             raise HttpError(404, "המסגרת לא נמצאה")
         return self.send_bytes(data, "image/jpeg", cache=True)
@@ -578,7 +579,7 @@ class MainHandler(Handler):
                                        s, f"{self.connection.getsockname()[0]}:{self.server.server_port}")}),
                                    "products": [{k: p[k] for k in keep} for p in s["products"]]})
         m = re.fullmatch(rf"frame/({decor.ID})", path)
-        if method == "GET" and m:
+        if method == "GET" and m and not phone:  # phones only get the names
             return self.send_frame(m[1])
         if method == "POST" and path == "orders":
             if phone:

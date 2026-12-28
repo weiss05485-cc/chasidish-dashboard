@@ -303,6 +303,8 @@ def overlay(frame_id, w, h, px_per_mm=0):
         return None
     try:
         with Image.open(path, formats=["PNG"]) as img:
+            if max(img.size) > 3 * max(w, h):  # a small preview does not need the whole file in memory as RGBA
+                img.thumbnail((2 * max(w, h), 2 * max(w, h)))
             sheet = img.convert("RGBA")
     except Exception:
         return None
@@ -311,8 +313,28 @@ def overlay(frame_id, w, h, px_per_mm=0):
     return sheet.resize((w, h), Image.Resampling.LANCZOS)
 
 
+_previews = {}
+
+
 def frame_preview(frame_id, size=330):
-    """JPEG of the frame on a made-up picture, for the button that chooses it."""
+    """JPEG of the frame on a made-up picture, for the button that chooses it. Drawn once per frame file."""
+    path = _own_frames().get(frame_id)
+    if frame_id not in BUILTIN and not path:
+        return None
+    key = (frame_id, size, path.stat().st_mtime_ns if path else 0)
+    with _lock:
+        if key in _previews:
+            return _previews[key]
+    data = _frame_preview(frame_id, size)
+    with _lock:
+        if len(_previews) > 200:
+            _previews.clear()
+        if data:
+            _previews[key] = data
+    return data
+
+
+def _frame_preview(frame_id, size):
     w, h = size, round(size * 2 / 3)
     sheet = overlay(frame_id, w, h)
     if sheet is None:
