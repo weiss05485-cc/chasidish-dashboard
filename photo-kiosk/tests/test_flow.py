@@ -384,6 +384,8 @@ class Rendering(unittest.TestCase):
             Path(d, "x.jpg").write_bytes(b"\xd7\xcd\xc6\x9a" + bytes(40))
             with self.assertRaises(media.MediaError):
                 media.open_photo(Path(d, "x.jpg"))
+        self.assertFalse({"WMF", "EPS"} & (set(Image.OPEN) | set(Image.ID)))  # gone for wrapper formats too
+        self.assertNotIn("IPTC", media._formats())
 
     def test_slip_text_order(self):
         self.assertEqual(slip.visual("10×15"), "10×15")

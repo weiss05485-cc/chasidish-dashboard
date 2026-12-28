@@ -77,14 +77,19 @@ def _to_srgb(img):
     return img.convert("RGB")
 
 
-# Pillow readers that hand customer files to other programs (Windows GDI, Ghostscript): never used,
-# even when such a file is renamed to .jpg.
-_UNSAFE_FORMATS = {"WMF", "EPS"}
+# Only these Pillow readers ever see a customer's file, whatever its name says. Readers that hand the file to
+# other programs (WMF: Windows GDI, EPS: Ghostscript) are also removed for the whole process, so that a
+# wrapper format cannot reach them from the inside.
+_SAFE_FORMATS = ("JPEG", "MPO", "PNG", "HEIF", "AVIF", "WEBP", "TIFF", "BMP", "DIB", "GIF", "PSD", "JPEG2000",
+                 "TGA", "PPM", "PCX", "SGI", "SUN", "ICNS", "QOI", "DDS")
+Image.init()
+for _name in ("WMF", "EPS"):
+    Image.OPEN.pop(_name, None)
+    Image.ID[:] = [i for i in Image.ID if i != _name]
 
 
 def _formats():
-    Image.init()
-    return [f for f in Image.OPEN if f not in _UNSAFE_FORMATS]
+    return [f for f in _SAFE_FORMATS if f in Image.OPEN]
 
 
 def open_photo(path, thumb=None):
@@ -112,7 +117,7 @@ def _open_raw(path, thumb):
             try:
                 t = raw.extract_thumb()
                 if t.format == rawpy.ThumbFormat.JPEG:
-                    img = Image.open(io.BytesIO(t.data))
+                    img = Image.open(io.BytesIO(t.data), formats=["JPEG", "MPO"])
                     img.draft("RGB", (thumb, thumb))
                     has_orientation = img.getexif().get(0x0112)
                     img = ImageOps.exif_transpose(img)
@@ -165,6 +170,7 @@ def find_soffice():
 
 # Customer documents may point at web addresses or network shares (images, linked sheets, WEBSERVICE formulas).
 # The throw-away profile tells LibreOffice not to follow any of them while converting.
+# "Never update links" is 0 in Writer and 1 in Calc.
 _OFFICE_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" \
 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -172,8 +178,8 @@ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value></prop></item>
-<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
-<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>1</value></prop></item>
 <item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>1</value></prop></item>
 <item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="ODFRecalcMode" oor:op="fuse"><value>1</value></prop></item>
 </oor:items>
