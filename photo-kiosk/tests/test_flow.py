@@ -471,6 +471,23 @@ class Rendering(unittest.TestCase):
             self.assertEqual(media.pdf_page_count(pdf), 1)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_main_screen_opens_in_its_own_window(self):
+        import subprocess
+        import web_common
+        with mock.patch.object(subprocess, "Popen") as popen:
+            web_common.open_url("http://127.0.0.1:1/", app=True)
+        if popen.called:  # Edge is installed
+            self.assertEqual(popen.call_args[0][0][1:], ["--app=http://127.0.0.1:1/"])
+
+    def test_install_makes_named_shortcuts_with_icons(self):
+        script = (main_app.ROOT / "_shortcut.ps1").read_bytes()
+        self.assertTrue(script.startswith(b"\xef\xbb\xbf"), "Windows PowerShell needs the BOM to read Hebrew")
+        for kind in ("main", "station"):
+            self.assertIn(f"-Kind {kind}", (main_app.ROOT / f"install_{kind}.bat").read_text())
+            with Image.open(main_app.ROOT / "icons" / f"{kind}.ico") as icon:
+                self.assertEqual(icon.format, "ICO")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def test_windows_kiosk_window_closes(self):
         import subprocess
         import web_common

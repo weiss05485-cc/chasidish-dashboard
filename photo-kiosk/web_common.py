@@ -153,15 +153,17 @@ def close_kiosk(profile):
         log.exception("could not close the kiosk window")
 
 
-def open_url(url, kiosk_profile=None):
-    """Open in the default browser, or full-screen Edge with its own profile for kiosks."""
+def open_url(url, kiosk_profile=None, app=False):
+    """Open in the default browser; full-screen Edge with its own profile for kiosks;
+    or (app) an Edge window of its own, without tabs and address bar, like a regular program."""
     import subprocess
     import webbrowser
-    if kiosk_profile and sys.platform == "win32":
+    if (kiosk_profile or app) and sys.platform == "win32":
         for base in ("ProgramFiles(x86)", "ProgramFiles"):
             edge = Path(os.environ.get(base, ""), "Microsoft", "Edge", "Application", "msedge.exe")
             if edge.exists():
-                subprocess.Popen([str(edge), "--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run",
-                                  "--disable-pinch", f"--user-data-dir={kiosk_profile}"])
+                how = (["--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--disable-pinch",
+                        f"--user-data-dir={kiosk_profile}"] if kiosk_profile else [f"--app={url}"])
+                subprocess.Popen([str(edge), *how])
                 return
     threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()

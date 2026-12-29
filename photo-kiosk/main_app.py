@@ -695,12 +695,12 @@ def main():
     with socket.socket() as probe:  # already running: just show the window
         running = probe.connect_ex(("127.0.0.1", a.port)) == 0
     if running:
-        open_url(url)
+        open_url(url, app=True)
         sys.exit(0)
     server = make_server(a.data, a.port)
     log.info("main computer ready: %s", url)
     if not a.no_browser:
-        open_url(url)
+        open_url(url, app=True)
     server.serve_forever()
 
 

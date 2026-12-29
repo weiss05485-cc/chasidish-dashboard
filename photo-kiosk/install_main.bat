@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 call _python.bat || (pause & exit /b 1)
-powershell -NoProfile -ExecutionPolicy Bypass -File _shortcut.ps1 -Name "Photo Orders" -Script main_app.py
+powershell -NoProfile -ExecutionPolicy Bypass -File _shortcut.ps1 -Kind main
 echo Windows will now ask permission to let the stations connect (port 8377, local network only).
 powershell -NoProfile -Command "Start-Process netsh -Verb RunAs -Wait -ArgumentList 'advfirewall firewall add rule name=PhotoOrders dir=in action=allow protocol=TCP localport=8377 remoteip=localsubnet'"
 start "" .venv\Scripts\pythonw.exe main_app.py
