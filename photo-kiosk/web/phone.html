@@ -53,8 +53,7 @@ function req(method,path,body,order,onprog){return new Promise((ok,no)=>{const x
   x.send(body===undefined?null:body instanceof Blob?body:JSON.stringify(body))})}
 async function retry(f){for(let i=0;;i++){try{return await f()}catch(e){if(e.final||i>=4)throw e;await wait(1500*(i+1))}}}
 const options=(k,cur)=>products(k).map(p=>new Option(dims(p.name)+(p.price?' · '+money(p.price)+(k==='doc'?' לעמוד':''):''),p.id,false,p.id===cur));
-function detailsErr(){const r=C.details,n=$('name').value.trim(),ph=$('tel').value.replace(/\D/g,'');
-  if(ph&&(ph.length<9||ph.length>13))return 'מספר הטלפון לא נראה שלם';
+function detailsErr(){const r=C.details,n=$('name').value.trim(),ph=$('tel').value.trim();
   if(r==='both'&&!(n&&ph))return !n?'נא למלא שם':'נא למלא מספר טלפון';
   if(r==='one'&&!(n||ph))return 'נא למלא שם או טלפון';return ''}
 $('pick').onclick=()=>{const m=detailsErr();if(m){$('note').textContent=m;(m.includes('טלפון')&&$('name').value.trim()?$('tel'):$('name')).focus();return}$('note').textContent='';$('file').click()};

@@ -131,6 +131,34 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.printed[0][2], [(600, 900)])  # EXIF rotation applied
         self.assertEqual(len(self.printed[2][2]), 2)
 
+    def test_chosen_pdf_pages_and_warning_on_slip(self):
+        """The customer prints only page 2 of a PDF: one sheet is printed and paid for; the slip warns about PDF quality."""
+        self.connect()
+        session, files = self.scan()
+        n = files["doc.pdf"]
+        self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?big=1&page=1")[0], 200)
+        self.assertEqual(call(f"{self.s}/api/thumb/{session}/{n}?page=7")[0], 422)
+        self.order([{"file": n, "product": "a4bw", "copies": 3}], session, pages={str(n): [1]})
+        o = wait(lambda: (x := call(self.m + "/api/orders")[1]) and x[0]["files"][0]["pages"] and x[0])
+        self.assertEqual((o["files"][0]["only"], o["files"][0]["pages"]), ([1], 1))  # the price counts one page, not two
+        self.assertEqual(slip.summary(o)[0], [("A4 שחור־לבן", 3)])
+        call(f"{self.m}/api/orders/{o['id']}/print", {})
+        wait(lambda: call(self.m + "/api/orders")[1][0]["status"] == "printed")
+        self.assertEqual([(x[0], x[1], len(x[2])) for x in self.printed], [("a4bw", 3, 1)])
+        self.assertTrue(slip.has_pdf(o))
+        plain = {**o, "files": [{**o["files"][0], "name": "a.png"}]}
+        self.assertGreater(slip.render(o, self.shop.settings, 576).height, slip.render(plain, self.shop.settings, 576).height)
+        key = {"X-Key": self.shop.settings["key"]}
+        bad = {"files": [{"name": "x.pdf", "size": 1, "only": ["a"]}], "lines": [{"file": 0, "product": "a4bw", "copies": 1}]}
+        self.assertEqual(call(self.m + "/api/station/orders", bad, key)[0], 400)
+
+    def test_any_phone_number_is_accepted(self):
+        self.connect()
+        session, files = self.scan()
+        self.assertEqual(self.order([{"file": files["a.png"], "product": "10x15", "copies": 1}], session, phone="12")["state"], "done")
+        self.assertNotIn("לא נראה שלם", (main_app.ROOT / "web" / "station.html").read_text(encoding="utf-8"))
+        self.assertNotIn("לא נראה שלם", (main_app.ROOT / "web" / "phone.html").read_text(encoding="utf-8"))
+
     def test_auto_print_broken_and_manual_files(self):
         self.connect()
         self.shop.settings["auto_print"] = True
@@ -197,9 +225,10 @@ class Flow(unittest.TestCase):
         for n in made:
             with Image.open(out / n) as im:
                 self.assertEqual((im.format, im.mode, im.info["dpi"]), ("JPEG", "RGB", (300, 300)))
-        with Image.open(out / "10x15_glossy" / "001_1.jpg") as im:
+        # the lab printer writes the file name on the back of the print: it must carry the order number
+        with Image.open(out / "10x15_glossy" / f"1^{o['number']:05d}_001.jpg") as im:
             self.assertEqual(im.size, (1205, 1795))   # upright photo stays upright
-        with Image.open(out / "10x15_glossy" / "002_a.jpg") as im:
+        with Image.open(out / "10x15_glossy" / f"a^{o['number']:05d}_002.jpg") as im:
             self.assertEqual(im.size, (1795, 1205))
         self.assertEqual(slips[0].width, 576)
         self.assertEqual(slip.summary(o)[0], [("10×15", len(names)), ("13×18", 2), ("A4 שחור־לבן", 2)])
@@ -315,11 +344,11 @@ class Flow(unittest.TestCase):
             wait(lambda: len(slips) == 6)  # two copies of each slip
         o = next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 1)
         self.assertEqual((o["paper"], o["border"], o["edited"], o["files"][0]["edit"]), ("מט", "line", True, {**edit, "fx": "none", "texts": []}))
-        self.assertEqual(slip.options(o), ["נייר מט", "מילוי הנייר", "מסגרת לבנה וקו שחור", "בוצעה עריכה בתמונות"])
+        self.assertEqual(slip.options(o), ["נייר מט", "מילוי הנייר", "שוליים לבנים וקו שחור", "בוצעה עריכה בתמונות"])
         self.assertEqual(next(x for x in call(self.m + "/api/orders")[1] if x["number"] == 2)["paper"], "מבריק")
         call(f"{self.m}/api/orders/{o['id']}/print", {})
         wait(lambda: call(self.m + "/api/orders")[1][-1]["status"] == "printed")
-        with Image.open(self.dir / "out" / o["id"] / "10x15_matte" / "001_a.jpg") as im:
+        with Image.open(self.dir / "out" / o["id"] / "10x15_matte" / "a^00001_001.jpg") as im:
             im = im.convert("RGB")
             self.assertEqual(im.size, (1205, 1795))  # turned to portrait
             self.assertEqual(im.getpixel((10, 10)), (255, 255, 255))  # white frame
@@ -364,7 +393,7 @@ class Flow(unittest.TestCase):
         self.assertIn("מסגרת פולארויד", slip.options(o))
         call(f"{self.m}/api/orders/{o['id']}/print", {})
         wait(lambda: call(self.m + "/api/orders")[1][0]["status"] == "printed")
-        with Image.open(next((self.dir / "out" / o["id"]).rglob("001_a.jpg"))) as im:
+        with Image.open(next((self.dir / "out" / o["id"]).rglob("a^*_001.jpg"))) as im:
             im = im.convert("RGB")
             self.assertEqual(im.size, (1795, 1205))
             self.assertGreater(min(im.getpixel((900, 1100))), 240)  # the wide white foot of the frame

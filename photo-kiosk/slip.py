@@ -39,7 +39,7 @@ def summary(order):
     return list(sizes.items()), manual
 
 
-BORDER_TEXT = {"none": "ללא מסגרת", "white": "מסגרת לבנה", "line": "מסגרת לבנה וקו שחור"}
+BORDER_TEXT = {"none": "בלי שוליים", "white": "עם שוליים לבנים", "line": "שוליים לבנים וקו שחור"}
 
 
 def options(order):
@@ -54,10 +54,17 @@ def options(order):
     return lines
 
 
+PDF_WARNING = "שימו לב: כשהמקור הוא PDF התמונה עלולה לצאת לא ברורה. ההדפסה על אחריות הלקוח בלבד."
+
+
+def has_pdf(order):
+    return any(f["name"].lower().endswith(".pdf") for f in order["files"])
+
+
 def render(order, settings, width):
     """Black on white picture, exactly `width` px wide and as tall as needed."""
     u = width / 100
-    img = Image.new("L", (width, int(u * (380 + 10 * len(order["lines"])))), 255)
+    img = Image.new("L", (width, int(u * (460 + 10 * len(order["lines"])))), 255)
     d = ImageDraw.Draw(img)
     y = 2 * u
 
@@ -116,7 +123,8 @@ def render(order, settings, width):
     put("נא לגשת לקופה לתשלום", 50, 7.5, True, "ma")
     y += 11 * u
     note_font, line = _font(max(8, int(5.5 * u)), False), ""
-    for word in settings.get("slip_note", "").split() + [None]:  # the shop's own message, wrapped
+    notes = (PDF_WARNING if has_pdf(order) else "").split() + [None] + settings.get("slip_note", "").split() + [None]
+    for word in notes:  # the PDF warning, then the shop's own message, each wrapped
         if word is not None and (not line or note_font.getlength(visual(f"{line} {word}")) <= 96 * u):
             line = f"{line} {word}".strip()
             continue

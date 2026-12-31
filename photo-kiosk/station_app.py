@@ -264,10 +264,10 @@ class Station:
             self.frames[frame_id] = data
         return self.frames[frame_id]
 
-    def thumbnail(self, session, n, size, edit=None):
+    def thumbnail(self, session, n, size, edit=None, page=0):
         f = self.file(session, n)
         cache = self.thumbs  # in memory only: nothing of the customer's stays on the station's disk
-        key = (n, size, json.dumps(edit, sort_keys=True))
+        key = (n, size, json.dumps(edit, sort_keys=True), page)
         if size > 1000 and edit and f["kind"] == "photo":
             # the edit window asks again on every change: keep the opened picture, not every result
             with self.lock:
@@ -280,7 +280,7 @@ class Station:
                         self.base = held
             return media.thumbnail(None, size, edit=edit, base=held[1])
         if key not in cache:
-            data = media.thumbnail(f["path"], size, edit=edit if f["kind"] == "photo" else None)
+            data = media.thumbnail(f["path"], size, edit=edit if f["kind"] == "photo" else None, page=page)
             if len(cache) > 3000:
                 cache.clear()
             cache[key] = data
@@ -296,6 +296,7 @@ class Station:
             if body.get("session") != self.session or not isinstance(wanted, list) or not wanted:
                 raise HttpError(400, "לא נבחרו קבצים")
             edits = body.get("edits") if isinstance(body.get("edits"), dict) else {}
+            only = body.get("pages") if isinstance(body.get("pages"), dict) else {}  # chosen PDF pages, file -> [page, ...]
             index, files, lines = {}, [], []
             for ln in wanted:
                 n = ln.get("file") if isinstance(ln, dict) else None
@@ -314,7 +315,8 @@ class Station:
             order = {"station": self.config["station"], "name": body.get("name"), "phone": body.get("phone"),
                      "fill": bool(body.get("fill", True)), "paper": body.get("paper"), "border": body.get("border"),
                      "lines": lines,
-                     "files": [{"name": f["name"], "size": f["size"], "edit": e} for f, e in zip(files, cleaned)]}
+                     "files": [{"name": f["name"], "size": f["size"], "edit": e, "only": only.get(str(n))}
+                               for n, f, e in zip(index, files, cleaned)]}
             self.sending = {"state": "sending", "sent": 0, "total": sum(f["size"] for f in files) or 1,
                             "number": None, "price": None, "error": ""}
             progress = self.sending
@@ -416,7 +418,8 @@ class StationHandler(Handler):
                             edit = media.clean_edit(json.loads(query["edit"])) if query.get("edit") else None
                         except ValueError:
                             raise HttpError(400, "עריכה לא תקינה") from None
-                        data = st.thumbnail(session, n, 1400 if query.get("big") else 300, edit)
+                        page = int(query["page"]) if query.get("page", "").isdecimal() else 0
+                        data = st.thumbnail(session, n, 1400 if query.get("big") else 300, edit, min(page, 100000))
                     except media.MediaError as e:
                         raise HttpError(422, str(e)) from e
                 return self.send_bytes(data, "image/jpeg", cache=True)

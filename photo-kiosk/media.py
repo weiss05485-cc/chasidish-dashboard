@@ -150,6 +150,8 @@ def pdf_page(path, index, long_px):
         try:
             doc = pdfium.PdfDocument(str(path))
             try:
+                if not 0 <= index < len(doc):
+                    raise MediaError("אין עמוד כזה במסמך")
                 page = doc[index]
                 w, h = page.get_size()
                 return page.render(scale=long_px / max(w, h, 1), may_draw_forms=True).to_pil().convert("RGB")
@@ -318,12 +320,12 @@ def apply_edit(img, edit):
     return decor.draw_texts(img, edit.get("texts"))
 
 
-def thumbnail(path, size=320, crop=None, edit=None, base=None):
+def thumbnail(path, size=320, crop=None, edit=None, base=None, page=0):
     """JPEG bytes for a photo or PDF. `base` is the already opened picture, for quick repeated previews."""
     if base is not None:
         img = apply_edit(base, edit)
     elif is_pdf(path):
-        img = pdf_page(path, 0, size)
+        img = pdf_page(path, page, size)
     else:
         img = crop_photo(apply_edit(open_photo(path, int(size / min(crop[2:])) if crop else size), edit), crop)
     img.thumbnail((size, size))

@@ -78,6 +78,15 @@ def ascii_name(name, fallback):
     return name if re.search(r"[A-Za-z0-9]", name) else fallback
 
 
+def page_list(value):
+    """The PDF pages a customer chose (0-based, in order), or None for the whole document."""
+    if not isinstance(value, list) or not value or len(value) > 5000:
+        return None
+    if not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 100000 for x in value):
+        raise HttpError(400, "בחירת עמודים לא תקינה")
+    return sorted(set(value))
+
+
 def number(value, low, high, integer=False):
     try:
         n = float(value)
@@ -214,7 +223,8 @@ class Shop:
                 raise HttpError(400, "עריכה לא תקינה") from None
             order["files"].append({"name": name, "kind": kind, "stored": f"{n + 1:04d}_{safe_name(name)}",
                                    "size": number(f.get("size"), 0, 2**40, True), "received": False,
-                                   "pages": 1 if kind == "photo" else None, "error": "", "edit": edit})
+                                   "pages": 1 if kind == "photo" else None, "error": "", "edit": edit,
+                                   "only": page_list(f.get("only")) if media.is_pdf(name) else None})
         for ln in lines:
             if not isinstance(ln, dict):
                 raise HttpError(400, "בקשה לא תקינה")
@@ -335,7 +345,10 @@ class Shop:
         for n, f in enumerate(order["files"]):
             if f["kind"] == "doc" and f["pages"] is None:
                 try:
-                    f["pages"], f["error"] = media.pdf_page_count(self.printable(order, n)), ""
+                    count = media.pdf_page_count(self.printable(order, n))
+                    if f.get("only"):  # the customer chose some of the pages: only these are printed and paid for
+                        f["only"] = [i for i in f["only"] if i < count] or None
+                    f["pages"], f["error"] = len(f["only"]) if f.get("only") else count, ""
                 except media.MediaError as e:
                     f["error"] = str(e)
         with self.lock:
@@ -390,7 +403,8 @@ class Shop:
             if f["kind"] == "doc":
                 dpi = min(printing.MAX_DPI, 300)
                 px = int(max(p["w_mm"], p["h_mm"]) / 25.4 * dpi)
-                pages = [lambda i=i: media.pdf_page(path, i, px) for i in range(media.pdf_page_count(path))]
+                pages = [lambda i=i: media.pdf_page(path, i, px)
+                         for i in f.get("only") or range(media.pdf_page_count(path))]
                 fill = False
             else:
                 crop, edit = ln.get("crop"), f.get("edit")
@@ -404,7 +418,10 @@ class Shop:
                 if f["kind"] == "photo" and self.paper_code(order):  # e.g. 10x15_matte
                     size += "_" + self.paper_code(order)
                 stem = ascii_name(Path(order["files"][n]["name"]).stem, "photo")
-                printing.export_jpg(pages, p, ln["copies"], fill, folder / size, f"{order['lines'].index(ln) + 1:03d}_{stem}")
+                # The lab printer writes the file name on the back of each print: that is how the order number
+                # gets there. Same shape as the shop's previous system: original name, ^, order number.
+                printing.export_jpg(pages, p, ln["copies"], fill, folder / size,
+                                    f"{stem}^{order['number']:05d}_{order['lines'].index(ln) + 1:03d}")
             else:
                 printing.print_pages(pages, p, ln["copies"], fill, " - ".join(
                     x for x in (f"הזמנה {order['number']}", order.get("paper") if f["kind"] == "photo" else "", f["name"]) if x),
