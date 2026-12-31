@@ -515,7 +515,7 @@ def main():
         import os as _os, urllib.request as _ureq, urllib.parse as _up
         _sec = _os.environ.get('EXECUTOR_SECRET')
         if _sec:
-            _url = 'https://orgs.chasidim-center.co.il/api/net-simply?' + _up.urlencode({'key': _sec, 'days': '60', 'max': '5'})
+            _url = 'https://orgs.chasidim-center.co.il/api/net-simply?' + _up.urlencode({'key': _sec, 'days': '400', 'max': '5'})
             with _ureq.urlopen(_url, timeout=60) as _resp:
                 _r = json.loads(_resp.read().decode('utf-8'))
             _days = _r.get('days', {}) or {}
